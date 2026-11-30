@@ -1,0 +1,3 @@
+func invalid_arguments() {
+    use(first,, second);
+}

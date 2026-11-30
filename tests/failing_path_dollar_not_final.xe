@@ -1,0 +1,3 @@
+func invalid_path() {
+    let auto :: value = a.$b.c;
+}

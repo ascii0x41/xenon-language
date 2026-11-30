@@ -38,6 +38,7 @@ private:
     void scan_number(TokenStream&, std::vector<diagnostics::Diagnostic>&);
     void scan_string(TokenStream&, std::vector<diagnostics::Diagnostic>&);
     void scan_rune(TokenStream&, std::vector<diagnostics::Diagnostic>&);
+    bool scan_escape(std::vector<diagnostics::Diagnostic>&);
 };
 
 } // namespace xenon::lexer

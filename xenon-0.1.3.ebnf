@@ -8,6 +8,10 @@
      ( x )    grouping              "x"     terminal
      a .. b   character range       (* c *)  comment
 
+     Trailing commas: EVERY comma-separated list in this grammar allows one
+     trailing comma (parameters, call arguments, attribute lists and their
+     arguments, struct and array literals, function-type parameters).
+
    Status tags used in comments
      [DECIDED]      agreed in design discussion
      [FROM SAMPLE]  inferred from the 0.1.3 sample file only
@@ -22,29 +26,46 @@
 
 letter      = "A".."Z" | "a".."z" | "_" ;
 digit       = "0".."9" ;
-ident       = letter { letter | digit } ;          (* minus reserved words *)
+ident       = letter { letter | digit } ;          (* minus reserved words and leading "_digit" *)
 
-(* [DECIDED] A lone "_" is the wildcard token, NOT an identifier. "_x", "__"
-   and "_1" are ordinary identifiers. *)
+(* [DECIDED] A lone "_" is the wildcard token, NOT an identifier. "_x" and
+   "__" are ordinary identifiers. Although "_digit" matches the character
+   shape of ident above, the lexer reserves that leading shape as a numeric
+   lexical error; it is not an identifier or a numeric literal. *)
 wildcard    = "_" ;
 
 (* Sigiled tokens. The sigil must be ADJACENT to the identifier: no whitespace.
    [DECIDED] *)
 pct_ident   = "%" ident ;    (* "%Particle", "%x"                           *)
-ct_ident    = "$" ident ;    (* "$PI", "$ref", "$if"                        *)
+ct_ident    = "$" ident ;    (* "$PI", "$ref", "$cast" *)
 
 (* The lexer emits pct_ident as ONE token and does not decide what it means.
-   The parser decides by position:
-     - at the start of a type or primary  ->  a type name   (%Vector2 { ... })
-     - after a complete postfix expression -> a field access (a%position%x)
+   The parser decides by the PREVIOUS token:
+     - at the start of a type or primary, or directly after "."  ->  a type name
+         (%Vector2 { ... }    geometry.%Vector2    %Vector2.zero)
+     - directly after a completed postfix expression (a name, ")", "]", a
+       literal, the "}" of a struct or array literal, or an earlier field)
+       ->  a field access   (a%position%x    make()%x)
+     "." is never followed by a field access, so the two cases never overlap.
    This works because "%" is never an infix operator: remainder is the
    ordinary function mod(a, b), like sqrt. [DECIDED] *)
 
 (* Comments *)
+(* A line comment is skipped by the lexer. It must NOT start with "//!". *)
 line_comment = "//" { any_char_except_newline } ;   (* [FROM SAMPLE] *)
-doc_comment = "//!" { any_char_except_newline } ;
-attribute_list = "$[" attribute { "," attribute } [ "," ] "]" ;
-attribute = ident [ "(" [ expr { "," expr } ] ")" ] ;
+
+(* [DECIDED] A doc comment is a TOKEN (not skipped). One token per line, from
+   "//!" up to but not including the newline. The parser attaches runs of
+   consecutive doc comments to the declaration that follows them. "///" is an
+   ordinary line comment. *)
+doc_comment  = "//!" { any_char_except_newline } ;
+
+(* Block comments: [OPEN] *)
+
+(* [DECIDED] "$[" is ONE token, the start of an attribute list. It is the only
+   case where "$" is not followed by an identifier and is still valid. The
+   closing "]" is the ordinary "]" token. *)
+attr_open    = "$[" ;
 
 (* Reserved words *)
 keyword     = "module" | "import" | "type" | "impl" | "func" | "let" | "static" | "const"
@@ -54,6 +75,10 @@ keyword     = "module" | "import" | "type" | "impl" | "func" | "let" | "static" 
 
 (* Reserved compile-time words *)
 ct_keyword  = "$if" | "$else" ;
+(* [DECIDED] These two are keyword TOKENS (CtIf, CtElse), not ct_ident. A
+   ct_ident is "$" ident minus these two, so "$if" and "$else" can never be a
+   name, a declaration name, or a call target. A "$else" with no "$if" is a
+   syntax error. *)
 
 (* Builtin type names are reserved words too. [DECIDED] *)
 builtin_type = "str" | "bool" | "rune" | "char"
@@ -62,15 +87,20 @@ builtin_type = "str" | "bool" | "rune" | "char"
              | "f32" | "f64" ;
 
 (* Numeric literals *)
-dec_digits  = digit { digit | "_" } ;
-hex_digits  = ( digit | "a".."f" | "A".."F" ) { digit | "a".."f" | "A".."F" | "_" } ;
-bin_digits  = ( "0" | "1" ) { "0" | "1" | "_" } ;
-oct_digits  = "0".."7" { "0".."7" | "_" } ;
+(* [DECIDED] "_" is a digit separator and may appear only BETWEEN two digits:
+   no leading, trailing or doubled underscores (1_000 yes; 1__0, 1_, 0x_f no). *)
+dec_digits  = digit { [ "_" ] digit } ;
+hex_digit   = digit | "a".."f" | "A".."F" ;
+hex_digits  = hex_digit { [ "_" ] hex_digit } ;
+bin_digits  = ( "0" | "1" ) { [ "_" ] ( "0" | "1" ) } ;
+oct_digits  = "0".."7" { [ "_" ] "0".."7" } ;
 
 int_suffix   = "u8" | "u16" | "u32" | "u64" | "usize"
              | "i8" | "i16" | "i32" | "i64" | "isize" ;
 float_suffix = "f32" | "f64" ;
 
+(* [DECIDED] Base prefixes are lowercase only: 0x 0b 0o. "0X", "0B" and "0O" are
+   lexical errors. Hex digits and the exponent letter accept either case. *)
 int_lit     = ( dec_digits | "0x" hex_digits | "0b" bin_digits | "0o" oct_digits )
               [ int_suffix ] ;
 
@@ -88,6 +118,11 @@ float_lit   = ( dec_digits "." dec_digits [ exponent ] | dec_digits exponent )
    "-literal" as a single literal for range checking. *)
 
 (* Text literals *)
+(* Character classes. [DECIDED] *)
+any_char    = (* any Unicode scalar value except a newline *) ;
+str_char    = any_char - ( '"' | "\" ) ;
+rune_char   = any_char - ( "'" | "\" ) ;
+
 str_lit     = '"' { str_char | escape } '"' ;       (* type str, read-only view *)
 
 (* ONE character-literal form. [DECIDED; rune VARIABLE -> char is OPEN-B]
@@ -95,9 +130,14 @@ str_lit     = '"' { str_char | escape } '"' ;       (* type str, read-only view 
    literal, it may adopt type char (C-style byte) during overload resolution
    or initialization when its value fits in a byte. A rune VARIABLE does not
    implicitly become a char, because that conversion can lose information. *)
-rune_lit    = "'" ( any_char | escape ) "'" ;
+rune_lit    = "'" ( rune_char | escape ) "'" ;
 escape      = "\" ( "n" | "r" | "t" | "0" | "\" | "'" | '"'
-                  | "x" hex_digits | "u{" hex_digits "}" ) ;
+                  | "x" hex_digit hex_digit
+                  | "u{" hex_digit [ hex_digit [ hex_digit [ hex_digit
+                    [ hex_digit [ hex_digit ] ] ] ] ] "}" ) ;
+(* [DECIDED] Strings and runes accept the SAME escapes. "\xHH" takes exactly two
+   hex digits. "\u{...}" takes 1 to 6 hex digits. No underscores inside an
+   escape. *)
 literal     = int_lit | float_lit | str_lit | rune_lit
             | "true" | "false" | "nullptr" ;
 
@@ -115,8 +155,24 @@ module_path = ident { "." ident } ;
 (* A type name, optionally qualified:  %Vector2   geometry.%Vector2 *)
 type_path   = { ident "." } pct_ident ;
 
-(* A value/function name, optionally qualified:  sqrt   math.sin   math.$PI *)
-name_ref    = { ident "." } ( ident | ct_ident ) ;
+(* A value/function name, optionally qualified:  sqrt   math.sin   math.$PI
+
+   [DECIDED] Static members. A name may go THROUGH A TYPE to reach a static
+   member (an associated function or constant of that type):
+       %Vector2.zero      geometry.%Vector2.zero      %Vector2.$ORIGIN
+   "." means "look inside this module or type"; "%" means "inside this value".
+   Fields are only ever reached with "%", so "." never needs semantic
+   information to be understood.
+
+   Parsing: expressions that start with a path use ONE shared path routine. It
+   reads segments separated by ".", each an ident, a %Type or a $name, and the
+   kind of the FINAL segment decides what the path is:
+       ends in ident or $name          -> a value name (name_ref)
+       ends in %Type, then "{"         -> a struct literal
+       ends in %Type, nothing else     -> a type name: an error in an expression
+   A %Type segment may only be followed by one "." and a member; a $name may
+   only be the last segment. A second %Type segment is invalid. *)
+name_ref    = { ident "." } [ pct_ident "." ] ( ident | ct_ident ) ;
 
 
 (* ----------------------------------------------------------------------
@@ -139,10 +195,12 @@ named_type  = builtin_type | type_path ;
 
 (* [PROVISIONAL] needed so "let auto :: f = sqrt" can be written with an
    explicit type when sqrt is overloaded. *)
-func_type   = "func" "(" [ type { "," type } ] ")" [ "->" type ] ;
+func_type   = "func" "(" [ type { "," type } [ "," ] ] ")" [ "->" type ] ;
 
 (* In type position the lexer may produce "&&" for a reference to a reference.
-   The parser must split it into two "&". *)
+   The parser must split it into two "&". Likewise "**" becomes two "*", and
+   "mut" attaches to the pointer or reference it directly follows:
+       **mut T  is  *(*mut T)        &&mut T  is  &(&mut T) *)
 
 (* Slices, tuples, generics: not in the language. *)
 
@@ -171,7 +229,7 @@ decl_name   = ident | ct_ident | wildcard ;
      - "auto" requires an initializer                                        *)
 
 (* A struct field uses the same type :: name shape. [FROM SAMPLE] *)
-field_decl  = [ attribute_list ] [ "pub" ] type "::" ident ";" ;
+field_decl  = leading [ "pub" ] type "::" ident ";" ;
 
 
 (* ----------------------------------------------------------------------
@@ -182,6 +240,12 @@ field_decl  = [ attribute_list ] [ "pub" ] type "::" ident ";" ;
    <root> module (not a writable name). Several files may contribute to one
    module. The program entry point is always the function main in module main
    (main.main). *)
+(* Doc comments can precede "module", "import" or the first item, so the
+   parser collects the leading doc comments first and then looks at the next
+   token:  "module" or "import" -> they belong to that declaration;  anything
+   else -> they belong to the first item.
+   Attributes are NOT allowed on "module" or "import". If an attribute list
+   appears before one of them, report a diagnostic and carry on. *)
 source_file = [ module_decl ] { import_decl } { item } ;
 
 module_decl = { doc_comment } "module" module_path ";" ;
@@ -191,11 +255,23 @@ module_decl = { doc_comment } "module" module_path ";" ;
        import math;        then:   math.sin(x)                            *)
 import_decl  = { doc_comment } "import" module_path ";" ;
 
-item        = { doc_comment } [ attribute_list ] ( type_decl
-            | impl_decl
-            | func_decl
-            | var_decl            (* "static" and "const" only *)
-            | ct_if_item ) ;
+item        = decl_item | ct_if_item ;
+
+(* "var_decl" here is "static" and "const" only. A "$if" block is not a
+   declaration, so it takes no doc comments or attributes. *)
+decl_item   = leading ( type_decl | impl_decl | func_decl | var_decl ) ;
+
+(* [DECIDED] Doc comments and attribute lists may appear before items, struct
+   fields and methods, in any order and any number. Not allowed (for now) on
+   "module" or "import" (attributes), "$if" blocks, parameters or statements. *)
+leading     = { doc_comment | attribute_list } ;
+
+(* Examples:  $[inline]   $[align(16)]   $[packed, align(8)]
+              $[deprecated("use foo")]
+   Arguments are ordinary expressions, never types. Which attribute names
+   exist and what they mean is a semantic matter. *)
+attribute_list = attr_open attribute { "," attribute } [ "," ] "]" ;
+attribute      = ident [ "(" [ expr { "," expr } [ "," ] ] ")" ] ;
 
 type_decl   = [ "pub" ] "type" pct_ident "{" { field_decl | ct_if_field } "}" ;
 
@@ -208,10 +284,10 @@ impl_decl   = "impl" type_path "{" { method_decl | ct_if_member } "}" ;
 func_decl   = [ "pub" ] "func" ident "(" [ param_list ] ")" [ "->" type ]
               ( block | ";" ) ;
 
-method_decl = [ attribute_list ] [ "pub" ] "func" ident "(" [ self_param [ "," param_list ] | param_list ] ")"
+method_decl = leading [ "pub" ] "func" ident "(" [ self_param [ "," param_list ] | param_list ] ")"
               [ "->" type ] ( block | ";" ) ;
 
-self_param  = [ "&" [ "mut" ] ] "self" ;                   (* [FROM SAMPLE] *)
+self_param  = ( "&" [ "mut" ] | [ "mut" ] ) "self" ;                   (* [FROM SAMPLE] *)
 
 param_list  = param { "," param } [ "," ] ;
 
@@ -220,6 +296,11 @@ param_list  = param { "," param } [ "," ] ;
    Every declaration has a type, even if that type is just "auto". This is
    the reason for type-first order: with "name :: type", "auto" would not be
    needed, but nothing would be uniformly typed. *)
+(* [PROPOSED] A leading "mut" makes the parameter binding itself mutable inside
+   the function body, exactly like "let mut". It is not part of the overload
+   signature. It is separate from "&mut T", which is a reference TYPE:
+       func scale(mut f64 :: x, f64 :: k) -> f64 { x *= k; return x; }
+   "mut self" is the same idea for a by-value receiver. *)
 param       = [ "mut" ] type "::" ( ident | wildcard ) ;
 
 (* Compile-time conditional at item level. Branches contain items. *)
@@ -353,7 +434,7 @@ unary_expr  = ( "-" | "!" | "~" ) unary_expr | pow_expr ;
 pow_expr    = postfix_expr [ "**" unary_expr ] ;
 
 (* There is no unary "&" or "*" in expressions: references and pointers are
-   made with $ref(x), $ref(mut x), and $ptr(x), ordinary calls whose callee
+   made with $ref(x), $ref(mut x) and $ptr(x), ordinary calls whose callee
    is a ct_ident.  [DECIDED] *)
 
 postfix_expr = primary { call_suffix | field_suffix | index_suffix } ;
@@ -394,12 +475,17 @@ intrinsic_expr
             = ( "$sizeof" | "$alignof" ) "(" type ")"
             | ( "$cast" | "$bitcast" | "$saturate" | "$truncate" )
               "(" type "," expr ")"
-            | "$println" "(" expr { "," expr } ")"
             | ( "$ref" | "$ptr" ) "(" [ "mut" ] place ")" ;
-(* Mutability is syntactically expressed inside $ref(...) or $ptr(...). *)
 
-(* Mutability is carried by the optional "mut" place argument to $ref or $ptr,
-   or by a mutability-bearing type such as &mut T. *)
+(* [DECIDED] Mutability of a $ref / $ptr is written with "mut" before the
+   place:
+       $ref(x)    $ref(mut x)    $ptr(mut buffer)
+   "mut" is a keyword, not an expression, so these two intrinsics cannot be
+   ordinary calls and need their own production. Mutability inside a type
+   argument is part of the type:  $cast(&mut %Particle, p).
+   There is no $ref_mut or $ptr_mut.
+
+   Every other "$name(...)", including $println, is an ordinary call. *)
 
 place       = postfix_expr ;   (* semantic check: must denote a storage location *)
 
@@ -430,6 +516,9 @@ place       = postfix_expr ;   (* semantic check: must denote a storage location
        contribute to one module. The entry point is always main.main.
      - Loops: "while", do-while ("do { } while cond;") and the
        count-controlled "do type :: i in range(...)". No "loop" keyword.
+     - Doc comments ("//!") are tokens and bind to items, fields, methods,
+       "module" and "import". Attribute lists "$[ ... ]" bind to items,
+       fields and methods only.
 
    PROPOSED (your call)
      - "++" / "--" as postfix STATEMENTS only (not expressions).
@@ -442,13 +531,15 @@ place       = postfix_expr ;   (* semantic check: must denote a storage location
            a declaration name, a parameter name. It is not accepted as an
            assignment target (_ = f();) or in expressions. Add if wanted.
 
-           Not accepted as a binding target indeed
+   OPEN-B  Doc comments and attributes on "$if" blocks, parameters and
+           statements are not allowed yet. Add when a use appears.
 
    DEFERRED to semantic analysis (not needed for lexing or parsing)
      - mod / modulo sign convention
      - rune variable -> char conversion
      - implicit numeric conversions, and what $truncate means
      - float -> int behavior for NaN, infinity and out-of-range values
+     - which attribute names exist and what their arguments mean
      - what range(start, stop, step) is, and how its element type relates to
        the loop variable's declared type
    ====================================================================== *)
@@ -482,8 +573,8 @@ place       = postfix_expr ;   (* semantic check: must denote a storage location
    }
 
    func coulomb_force(&%Particle :: a, &%Particle :: b) -> %Vector2 {
-       let f64 :: dx = a%position%x - b%position%x;
-       let f64 :: dy = a%position%y - b%position%y;
+       let f64 :: dx = b%position%x - a%position%x;
+       let f64 :: dy = b%position%y - a%position%y;
 
        let f64 :: distance_squared = dx ** 2 + dy ** 2;
        let f64 :: distance = sqrt(distance_squared);

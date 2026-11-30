@@ -68,6 +68,7 @@ private:
     result::Result<ast::ExpressionPtr> parse_power();
     result::Result<ast::ExpressionPtr> parse_postfix();
     result::Result<ast::ExpressionPtr> parse_primary();
+    result::Result<ast::ExpressionPtr> parse_struct_lit(ast::PathPtr path, source::Span start);
     result::Result<ast::ExpressionPtr> parse_intrinsic_expr();
     result::Result<std::vector<ast::ExpressionPtr>> parse_argument_list();
     result::Result<std::vector<ast::ExpressionPtr>> parse_expression_list();
@@ -78,7 +79,7 @@ private:
     result::Result<ast::StatementPtr> parse_while_stmt();
     result::Result<ast::StatementPtr> parse_do_stmt();
     result::Result<ast::StatementPtr> parse_ct_if_stmt();
-    result::Result<ast::ItemPtr> parse_item();
+    result::Result<ast::ItemPtr> parse_item(ast::DocComments leading_docs = {});
     result::Result<ast::NodePtr> parse_import_decl();
     result::Result<ast::NodePtr> parse_module_decl();
     result::Result<ast::ItemPtr> parse_func_decl();

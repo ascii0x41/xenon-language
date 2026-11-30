@@ -81,28 +81,39 @@ ParserOutput Parser::parse(const lexer::TokenStream& tokens, source::FileID fid)
 ParserOutput Parser::parse() {
     const source::Span file_span{fid_, 0,
         tokens_.empty() ? 0 : tokens_.back().span.end};
-    ast::DocComments leading_docs;
+    const auto collect_docs = [&]() {
+        ast::DocComments docs;
+        while (check(lexer::TokenKind::DocComment))
+            docs.push_back(ast::make_DocComment(advance().span));
+        return docs;
+    };
+
+    ast::DocComments pending_docs = collect_docs();
     ast::NodePtr module_decl;
     std::vector<ast::NodePtr> imports;
-    ast::ItemPtr ast_source;
-
-    while (check(lexer::TokenKind::DocComment)) {
-        const lexer::Token& doc = advance();
-        leading_docs.push_back(ast::make_DocComment(doc.span));
-    }
-
     if (check(lexer::TokenKind::Module)) {
         auto parsed = parse_module_decl();
-        if (parsed) module_decl = std::move(parsed.value());
+        if (parsed) {
+            module_decl = std::move(parsed.value());
+            static_cast<ast::ModuleDecl&>(*module_decl).doc_comments = std::move(pending_docs);
+            pending_docs.clear();
+        }
         else report(parsed.error().message.c_str(), parsed.error().span.value_or(peek().span));
-    } else if (!leading_docs.empty()) {
-        report("doc comment is not followed by module or item",
-               leading_docs.front()->span);
     }
 
-    while (check(lexer::TokenKind::Import)) {
+    while (true) {
+        if (check(lexer::TokenKind::DocComment)) {
+            auto docs = collect_docs();
+            for (auto& doc : docs) pending_docs.push_back(std::move(doc));
+        }
+        if (!check(lexer::TokenKind::Import)) break;
         auto parsed = parse_import_decl();
-        if (parsed) imports.push_back(std::move(parsed.value()));
+        if (parsed) {
+            auto import = std::move(parsed.value());
+            static_cast<ast::ImportDecl&>(*import).doc_comments = std::move(pending_docs);
+            pending_docs.clear();
+            imports.push_back(std::move(import));
+        }
         else { report(parsed.error().message.c_str(), parsed.error().span.value_or(peek().span)); break; }
     }
 
@@ -113,19 +124,23 @@ ParserOutput Parser::parse() {
             advance();
             continue;
         }
-        auto item = parse_item();
+        if (check(lexer::TokenKind::DocComment)) {
+            auto docs = collect_docs();
+            for (auto& doc : docs) pending_docs.push_back(std::move(doc));
+        }
+        const std::size_t before = cursor_;
+        auto item = parse_item(std::move(pending_docs));
+        pending_docs.clear();
         if (item) items.push_back(std::move(item.value()));
         else {
             report(item.error().message.c_str(), item.error().span.value_or(peek().span));
             synchronize_item();
+            if (cursor_ == before && !at_eof()) advance();
         }
     }
 
     ast::SourceFilePtr source = ast::make_SourceFile(file_span, std::move(module_decl),
                                                      std::move(imports), std::move(items));
-    if (!leading_docs.empty() && module_decl) {
-        static_cast<ast::ModuleDecl&>(*module_decl).doc_comments = std::move(leading_docs);
-    }
 
     Output out{std::move(source)};
     const bool success = !diagnostics_.has_errors();
@@ -228,31 +243,45 @@ result::Result<ast::PathPtr> Parser::parse_module_path() {
 
 result::Result<ast::PathPtr> Parser::parse_name() {
     if (!check(lexer::TokenKind::Identifier) && !check(lexer::TokenKind::CtIdent) &&
-        !check(lexer::TokenKind::Self)) {
+        !check(lexer::TokenKind::PctIdent)) {
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected a name", peek().span};
     }
     std::vector<ast::PathSegment> segments;
     source::Span first = peek().span;
     source::Span last = first;
-    bool first_segment = true;
-    while (check(lexer::TokenKind::Identifier) && peek(1).kind == lexer::TokenKind::Dot) {
-        last = advance().span;
-        segments.push_back({ast::PathSegmentKind::Identifier, last});
-        advance();
-        first_segment = false;
-    }
-    if (check(lexer::TokenKind::Identifier)) {
-        last = advance().span;
-        segments.push_back({first_segment ? ast::PathSegmentKind::Identifier :
-                                            ast::PathSegmentKind::Identifier, last});
-    } else if (check(lexer::TokenKind::CtIdent)) {
-        last = advance().span;
-        segments.push_back({ast::PathSegmentKind::CompileTimeName, last});
-    } else if (check(lexer::TokenKind::Self)) {
-        last = advance().span;
-        segments.push_back({ast::PathSegmentKind::Identifier, last});
-    } else {
-        return diagnostics::Diagnostic{diagnostics::Severity::error, "expected a name", peek().span};
+    bool has_type_segment = false;
+    bool has_static_member = false;
+    bool has_compile_time_segment = false;
+    const auto append_segment = [&](lexer::TokenKind kind) {
+        const lexer::Token& token = advance();
+        last = token.span;
+        const auto segment_kind = kind == lexer::TokenKind::PctIdent ?
+            ast::PathSegmentKind::TypeName :
+            kind == lexer::TokenKind::CtIdent ? ast::PathSegmentKind::CompileTimeName :
+                                                ast::PathSegmentKind::Identifier;
+        segments.push_back({segment_kind, last});
+        has_type_segment = has_type_segment || kind == lexer::TokenKind::PctIdent;
+        has_static_member = has_static_member ||
+            (has_type_segment && segments.size() > 1 &&
+             segment_kind != ast::PathSegmentKind::TypeName);
+        has_compile_time_segment = kind == lexer::TokenKind::CtIdent;
+    };
+
+    append_segment(peek().kind);
+    while (match(lexer::TokenKind::Dot)) {
+        const bool type_needs_member = segments.back().kind == ast::PathSegmentKind::TypeName;
+        if (has_compile_time_segment || has_static_member ||
+            (!check(lexer::TokenKind::Identifier) &&
+             !check(lexer::TokenKind::PctIdent) &&
+             !check(lexer::TokenKind::CtIdent))) {
+            return diagnostics::Diagnostic{diagnostics::Severity::error,
+                "expected a path member after '.'", peek().span};
+        }
+        if (type_needs_member && check(lexer::TokenKind::PctIdent)) {
+            return diagnostics::Diagnostic{diagnostics::Severity::error,
+                "a type path member must be an identifier or compile-time name", peek().span};
+        }
+        append_segment(peek().kind);
     }
     return ast::make_Path(span_from(first, last), std::move(segments));
 }
@@ -321,10 +350,11 @@ result::Result<ast::TypePtr> Parser::parse_type() {
         result = ast::make_RefType(span_from(start, inner.value()->span), mut, std::move(inner.value()));
     } else if (check(lexer::TokenKind::AmpAmp)) {
         advance();
-        bool mut = match(lexer::TokenKind::Mut);
+        const bool inner_mut = match(lexer::TokenKind::Mut);
         auto inner = parse_type();
         if (!inner) { --depth_; return inner.error(); }
-        ast::TypePtr inner_ref = ast::make_RefType(inner.value()->span, mut, std::move(inner.value()));
+        ast::TypePtr inner_ref = ast::make_RefType(span_from(start, inner.value()->span),
+                                                   inner_mut, std::move(inner.value()));
         result = ast::make_RefType(span_from(start, inner_ref->span), false, std::move(inner_ref));
     } else if (check(lexer::TokenKind::Star)) {
         advance();
@@ -334,9 +364,12 @@ result::Result<ast::TypePtr> Parser::parse_type() {
         result = ast::make_PtrType(span_from(start, inner.value()->span), mut, std::move(inner.value()));
     } else if (check(lexer::TokenKind::DoubleStar)) {
         advance();
+        const bool inner_mut = match(lexer::TokenKind::Mut);
         auto inner = parse_type();
         if (!inner) { --depth_; return inner.error(); }
-        result = ast::make_PtrType(span_from(start, inner.value()->span), false, std::move(inner.value()));
+        ast::TypePtr inner_ptr = ast::make_PtrType(span_from(start, inner.value()->span),
+                                                   inner_mut, std::move(inner.value()));
+        result = ast::make_PtrType(span_from(start, inner_ptr->span), false, std::move(inner_ptr));
     } else if (check(lexer::TokenKind::LBracket)) {
         advance();
         auto size = parse_expression();
@@ -354,11 +387,12 @@ result::Result<ast::TypePtr> Parser::parse_type() {
         if (!match(lexer::TokenKind::LParen))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '(' after func type", peek().span};
         if (!check(lexer::TokenKind::RParen)) {
-            do {
+            while (true) {
                 auto param = parse_type();
                 if (!param) { --depth_; return param.error(); }
                 params.push_back(std::move(param.value()));
-            } while (match(lexer::TokenKind::Comma));
+                if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RParen)) break;
+            }
         }
         if (!match(lexer::TokenKind::RParen))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected ')' after func type parameters", peek().span};
@@ -649,59 +683,36 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
                 text(token) == "$cast" || text(token) == "$bitcast" ||
                 text(token) == "$saturate" || text(token) == "$truncate" ||
                 text(token) == "$ref" || text(token) == "$ptr") {
-            {
                 auto intrinsic = parse_intrinsic_expr();
-                if (!intrinsic) return intrinsic.error();
+                if (!intrinsic) { --depth_; return intrinsic.error(); }
                 expr = std::move(intrinsic.value());
-            }
             } else {
-                advance();
-                std::vector<ast::PathSegment> segments{{ast::PathSegmentKind::CompileTimeName, token.span}};
-                expr = ast::ExpressionPtr(ast::make_NameRef(token.span, ast::make_Path(token.span, std::move(segments))));
+                auto path = parse_name();
+                if (!path) { --depth_; return path.error(); }
+                expr = ast::ExpressionPtr(ast::make_NameRef(path.value()->span, std::move(path.value())));
             }
             break;
-        case lexer::TokenKind::Identifier: {
-            advance();
-            std::vector<ast::PathSegment> segments;
-            source::Span first = token.span, last = token.span;
-            segments.push_back({ast::PathSegmentKind::Identifier, last});
-            while (match(lexer::TokenKind::Dot)) {
-                if (!check(lexer::TokenKind::Identifier))
-                    return diagnostics::Diagnostic{diagnostics::Severity::error, "expected name after '.'", peek().span};
-                last = advance().span;
-                segments.push_back({ast::PathSegmentKind::Identifier, last});
-            }
-            expr = ast::ExpressionPtr(ast::make_NameRef(span_from(first, last), ast::make_Path(span_from(first, last), std::move(segments))));
-            break;
-        }
+        case lexer::TokenKind::Identifier:
         case lexer::TokenKind::PctIdent: {
-            advance();
-            std::vector<ast::PathSegment> segments{{ast::PathSegmentKind::TypeName, token.span}};
-            auto path = ast::make_Path(token.span, std::move(segments));
-            if (!no_struct_literal_ && check(lexer::TokenKind::LBrace)) {
-                advance();
-                std::vector<ast::FieldInit> fields;
-                if (!check(lexer::TokenKind::RBrace)) {
-                    do {
-                        if (!check(lexer::TokenKind::Identifier))
-                            return diagnostics::Diagnostic{diagnostics::Severity::error, "expected struct field name", peek().span};
-                        const lexer::Token& name = advance();
-                        if (!match(lexer::TokenKind::Colon))
-                            return diagnostics::Diagnostic{diagnostics::Severity::error, "expected ':' after struct field name", peek().span};
-                        auto value = parse_expression();
-                        if (!value) return value.error();
-                        fields.push_back({name.span, std::move(value.value())});
-                    } while (match(lexer::TokenKind::Comma));
-                }
-                auto close = expect(lexer::TokenKind::RBrace, "expected '}' to close struct literal");
-                if (!close) return close.error();
-                expr = ast::ExpressionPtr(ast::make_StructLit(span_from(token.span, close.value().span),
-                                           std::move(path), std::move(fields)));
-            } else {
-                expr = ast::ExpressionPtr(ast::make_NameRef(token.span, std::move(path)));
-                if (no_struct_literal_ && check(lexer::TokenKind::LBrace))
+            auto path = parse_name();
+            if (!path) { --depth_; return path.error(); }
+            if (path.value()->segments.back().kind == ast::PathSegmentKind::TypeName) {
+                if (check(lexer::TokenKind::LBrace)) {
+                    if (no_struct_literal_) {
+                        --depth_;
+                        return diagnostics::Diagnostic{diagnostics::Severity::error,
+                            "struct literals here must be parenthesized", path.value()->span};
+                    }
+                    auto literal = parse_struct_lit(std::move(path.value()), token.span);
+                    if (!literal) { --depth_; return literal.error(); }
+                    expr = std::move(literal.value());
+                } else {
+                    --depth_;
                     return diagnostics::Diagnostic{diagnostics::Severity::error,
-                        "struct literals here must be parenthesized", token.span};
+                        "a type name is not a value here", path.value()->span};
+                }
+            } else {
+                expr = ast::ExpressionPtr(ast::make_NameRef(path.value()->span, std::move(path.value())));
             }
             break;
         }
@@ -712,14 +723,15 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
                 advance();
                 std::vector<ast::ExpressionPtr> elements;
                 if (!check(lexer::TokenKind::RBrace)) {
-                    do {
+                    while (true) {
                         auto element = parse_expression();
-                        if (!element) return element.error();
+                        if (!element) { --depth_; return element.error(); }
                         elements.push_back(std::move(element.value()));
-                    } while (match(lexer::TokenKind::Comma));
+                        if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RBrace)) break;
+                    }
                 }
                 auto close = expect(lexer::TokenKind::RBrace, "expected '}' to close array literal");
-                if (!close) return close.error();
+                if (!close) { --depth_; return close.error(); }
                 expr = ast::ExpressionPtr(ast::make_ArrayLit(span_from(token.span, close.value().span),
                                           std::move(size.value()), std::move(elements)));
             } else {
@@ -736,9 +748,9 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
             no_struct_literal_ = false;
             auto inner = parse_expression();
             no_struct_literal_ = saved;
-            if (!inner) return inner.error();
+            if (!inner) { --depth_; return inner.error(); }
             auto close = expect(lexer::TokenKind::RParen, "expected ')' to close parenthesized expression");
-            if (!close) return close.error();
+            if (!close) { --depth_; return close.error(); }
             expr = ast::ExpressionPtr(ast::make_ParenExpr(span_from(token.span, close.value().span), std::move(inner.value())));
             break;
         }
@@ -749,6 +761,29 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
     }
     --depth_;
     return expr;
+}
+
+result::Result<ast::ExpressionPtr> Parser::parse_struct_lit(ast::PathPtr path, source::Span start) {
+    if (!match(lexer::TokenKind::LBrace))
+        return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '{' to start struct literal", peek().span};
+    std::vector<ast::FieldInit> fields;
+    if (!check(lexer::TokenKind::RBrace)) {
+        while (true) {
+            if (!check(lexer::TokenKind::Identifier))
+                return diagnostics::Diagnostic{diagnostics::Severity::error, "expected struct field name", peek().span};
+            const lexer::Token& name = advance();
+            if (!match(lexer::TokenKind::Colon))
+                return diagnostics::Diagnostic{diagnostics::Severity::error, "expected ':' after struct field name", peek().span};
+            auto value = parse_expression();
+            if (!value) return value.error();
+            fields.push_back({name.span, std::move(value.value())});
+            if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RBrace)) break;
+        }
+    }
+    auto close = expect(lexer::TokenKind::RBrace, "expected '}' to close struct literal");
+    if (!close) return close.error();
+    return ast::ExpressionPtr(ast::make_StructLit(span_from(start, close.value().span),
+                                 std::move(path), std::move(fields)));
 }
 
 result::Result<ast::ExpressionPtr> Parser::parse_intrinsic_expr() {
@@ -797,11 +832,12 @@ result::Result<std::vector<ast::ExpressionPtr>> Parser::parse_argument_list() {
     bool saved = no_struct_literal_;
     no_struct_literal_ = false;
     if (!check(lexer::TokenKind::RParen)) {
-        do {
+        while (true) {
             auto expr = parse_expression();
             if (!expr) { no_struct_literal_ = saved; return expr.error(); }
             args.push_back(std::move(expr.value()));
-        } while (match(lexer::TokenKind::Comma));
+            if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RParen)) break;
+        }
     }
     no_struct_literal_ = saved;
     if (!match(lexer::TokenKind::RParen))
@@ -849,18 +885,18 @@ result::Result<ast::StatementPtr> Parser::parse_var_decl(bool module_level) {
         type = ast::make_AutoType(previous_span());
     } else {
         auto parsed = parse_type();
-        if (!parsed) return ast::StatementPtr(ast::make_ErrorStmt(start));
+        if (!parsed) return parsed.error();
         type = std::move(parsed.value());
     }
     if (!match(lexer::TokenKind::ColonColon))
         return diagnostics::Diagnostic{diagnostics::Severity::error,
             "expected `::` after the type in this declaration", peek().span};
     auto name = parse_decl_name();
-    if (!name) return ast::StatementPtr(ast::make_ErrorStmt(start));
+    if (!name) return name.error();
     ast::ExpressionPtr init;
     if (match(lexer::TokenKind::Eq)) {
         auto parsed = parse_expression();
-        if (!parsed) return ast::StatementPtr(ast::make_ErrorStmt(start));
+        if (!parsed) return parsed.error();
         init = std::move(parsed.value());
     }
     if (!match(lexer::TokenKind::Semicolon))
@@ -965,10 +1001,10 @@ result::Result<ast::StatementPtr> Parser::parse_ct_if_stmt() {
         ct->branches.push_back({std::move(cond.value()), {}});
         // Copy statement pointers directly by moving block contents.
         ct->branches.back().body = std::move(static_cast<ast::Block&>(*body.value()).statements);
-        if (!check(lexer::TokenKind::CtIdent) || text(peek()) != "$else")
+        if (!check(lexer::TokenKind::CtElse))
             break;
         advance();
-        if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") {
+        if (check(lexer::TokenKind::CtIf)) {
             advance();
             continue;
         }
@@ -989,7 +1025,7 @@ result::Result<ast::StatementPtr> Parser::parse_stmt() {
         ast::ExpressionPtr value;
         if (!check(lexer::TokenKind::Semicolon)) {
             auto parsed = parse_expression();
-            if (!parsed) return ast::StatementPtr(ast::make_ErrorStmt(start));
+            if (!parsed) return parsed.error();
             value = std::move(parsed.value());
         }
         if (!match(lexer::TokenKind::Semicolon))
@@ -1011,7 +1047,7 @@ result::Result<ast::StatementPtr> Parser::parse_stmt() {
     if (check(lexer::TokenKind::If)) return parse_if_stmt();
     if (check(lexer::TokenKind::While)) return parse_while_stmt();
     if (check(lexer::TokenKind::Do)) return parse_do_stmt();
-    if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") return parse_ct_if_stmt();
+    if (check(lexer::TokenKind::CtIf)) return parse_ct_if_stmt();
     if (check(lexer::TokenKind::LBrace)) {
         auto block = parse_block();
         if (!block) return block.error();
@@ -1022,16 +1058,13 @@ result::Result<ast::StatementPtr> Parser::parse_stmt() {
             "increment/decrement must follow a postfix expression", peek().span};
 
     auto expr = parse_expression();
-    if (!expr) {
-        synchronize_statement();
-        return ast::StatementPtr(ast::make_ErrorStmt(start));
-    }
+    if (!expr) return expr.error();
     if (is_assignment(peek().kind)) {
         if (!is_place(expr.value()))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "invalid assignment target", expr.value()->span};
         lexer::TokenKind op_token = advance().kind;
         auto rhs = parse_expression();
-        if (!rhs) return ast::StatementPtr(ast::make_ErrorStmt(start));
+        if (!rhs) return rhs.error();
         if (check(lexer::TokenKind::Eq) || is_assignment(peek().kind))
             return diagnostics::Diagnostic{diagnostics::Severity::error,
                 "chained assignment is not valid", peek().span};
@@ -1059,24 +1092,26 @@ result::Result<ast::StatementPtr> Parser::parse_stmt() {
 result::Result<ast::AttributeListPtr> Parser::parse_attribute_list() {
     source::Span start = advance().span;
     std::vector<ast::AttributePtr> attrs;
-    do {
+    while (true) {
         if (!check(lexer::TokenKind::Identifier))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected attribute name", peek().span};
         const lexer::Token& name = advance();
         std::vector<ast::ExpressionPtr> args;
         if (match(lexer::TokenKind::LParen)) {
             if (!check(lexer::TokenKind::RParen)) {
-                do {
+                while (true) {
                     auto arg = parse_expression();
                     if (!arg) return arg.error();
                     args.push_back(std::move(arg.value()));
-                } while (match(lexer::TokenKind::Comma));
+                    if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RParen)) break;
+                }
             }
             if (!match(lexer::TokenKind::RParen))
                 return diagnostics::Diagnostic{diagnostics::Severity::error, "expected ')' after attribute arguments", peek().span};
         }
         attrs.push_back(ast::make_Attribute(span_from(start, name.span), name.span, std::move(args)));
-    } while (match(lexer::TokenKind::Comma));
+        if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RBracket)) break;
+    }
     if (!match(lexer::TokenKind::RBracket))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected ']' to close attribute list", peek().span};
     return ast::make_AttributeList(span_from(start, previous_span()), std::move(attrs));
@@ -1117,7 +1152,7 @@ result::Result<ast::FieldDeclPtr> Parser::parse_field_decl() {
 
 result::Result<ast::ParamPtr> Parser::parse_param() {
     source::Span start = peek().span;
-    match(lexer::TokenKind::Mut);
+    auto mut = match(lexer::TokenKind::Mut);
     ast::TypePtr type;
     if (check(lexer::TokenKind::Amp) || check(lexer::TokenKind::AmpAmp)) {
         auto parsed = parse_type();
@@ -1132,7 +1167,7 @@ result::Result<ast::ParamPtr> Parser::parse_param() {
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected `::` after parameter type", peek().span};
     auto name = parse_decl_name();
     if (!name) return ast::ParamPtr{};
-    return ast::make_Param(span_from(start, previous_span()), std::move(type), std::move(name.value()));
+    return ast::make_Param(span_from(start, previous_span()), std::move(type), std::move(name.value()), mut);
 }
 
 result::Result<ast::NodePtr> Parser::parse_module_decl() {
@@ -1168,7 +1203,7 @@ result::Result<ast::ItemPtr> Parser::parse_func_decl() {
     std::vector<ast::NodePtr> params;
     ast::NodePtr self_param;
     if (!check(lexer::TokenKind::RParen)) {
-        do {
+        while (true) {
             if (check(lexer::TokenKind::Self)) {
                 advance();
                 self_param = ast::make_SelfParam(previous_span(), ast::SelfParamKind::Value);
@@ -1191,7 +1226,8 @@ result::Result<ast::ItemPtr> Parser::parse_func_decl() {
                 if (!param) return param.error();
                 params.push_back(std::move(param.value()));
             }
-        } while (match(lexer::TokenKind::Comma));
+            if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RParen)) break;
+        }
     }
     if (!match(lexer::TokenKind::RParen))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "unterminated parameter list", peek().span};
@@ -1240,7 +1276,11 @@ result::Result<ast::ItemPtr> Parser::parse_type_decl() {
             if (!meta) return meta.error();
             ast::DocComments docs = std::move(meta.value().docs);
             ast::AttributeLists attrs = std::move(meta.value().attributes);
-            if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") {
+            if (check(lexer::TokenKind::CtIf)) {
+                for (const auto& doc : docs)
+                    diagnostics_.error("doc comments cannot attach to a $if block", doc->span);
+                for (const auto& attr : attrs)
+                    diagnostics_.error("attributes cannot attach to a $if block", attr->span);
                 auto ct = parse_ct_if_field();
                 if (!ct) return ct.error();
                 members.push_back(std::move(ct.value()));
@@ -1251,7 +1291,7 @@ result::Result<ast::ItemPtr> Parser::parse_type_decl() {
             static_cast<ast::FieldDecl&>(*field.value()).doc_comments = std::move(docs);
             static_cast<ast::FieldDecl&>(*field.value()).attributes = std::move(attrs);
             members.push_back(std::move(field.value()));
-        } else if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") {
+        } else if (check(lexer::TokenKind::CtIf)) {
             auto ct = parse_ct_if_field();
             if (!ct) return ct.error();
             members.push_back(std::move(ct.value()));
@@ -1282,7 +1322,11 @@ result::Result<ast::ItemPtr> Parser::parse_impl_decl() {
     while (!check(lexer::TokenKind::RBrace) && !at_eof()) {
         auto meta = parse_metadata();
         if (!meta) return meta.error();
-        if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") {
+        if (check(lexer::TokenKind::CtIf)) {
+            for (const auto& doc : meta.value().docs)
+                diagnostics_.error("doc comments cannot attach to a $if block", doc->span);
+            for (const auto& attr : meta.value().attributes)
+                diagnostics_.error("attributes cannot attach to a $if block", attr->span);
             auto ct = parse_ct_if_member();
             if (!ct) return ct.error();
             members.push_back(std::move(ct.value()));
@@ -1329,9 +1373,9 @@ result::Result<ast::CtIfItemPtr> Parser::parse_ct_if_item() {
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '}' to close $if item branch", peek().span};
         ct->branches.push_back({std::move(cond.value()), {}});
         ct->branches.back().body = std::move(body);
-        if (!check(lexer::TokenKind::CtIdent) || text(peek()) != "$else") break;
+        if (!check(lexer::TokenKind::CtElse)) break;
         advance();
-        if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") {
+        if (check(lexer::TokenKind::CtIf)) {
             advance();
             continue;
         }
@@ -1358,7 +1402,7 @@ result::Result<ast::CtIfFieldPtr> Parser::parse_ct_if_field() {
         if (!match(lexer::TokenKind::LBrace))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '{' in $if field branch", peek().span};
         while (!check(lexer::TokenKind::RBrace) && !at_eof()) {
-            if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") {
+            if (check(lexer::TokenKind::CtIf)) {
                 auto nested = parse_ct_if_field();
                 if (!nested) return nested.error();
                 ct->branches.push_back({std::move(cond.value()), {}});
@@ -1372,9 +1416,9 @@ result::Result<ast::CtIfFieldPtr> Parser::parse_ct_if_field() {
         }
         if (!match(lexer::TokenKind::RBrace))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '}' to close $if field branch", peek().span};
-        if (!check(lexer::TokenKind::CtIdent) || text(peek()) != "$else") break;
+        if (!check(lexer::TokenKind::CtElse)) break;
         advance();
-        if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") { advance(); continue; }
+        if (check(lexer::TokenKind::CtIf)) { advance(); continue; }
         if (!match(lexer::TokenKind::LBrace))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '{' after $else", peek().span};
         while (!check(lexer::TokenKind::RBrace) && !at_eof()) {
@@ -1404,9 +1448,9 @@ result::Result<ast::CtIfMemberPtr> Parser::parse_ct_if_member() {
         }
         if (!match(lexer::TokenKind::RBrace))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '}' to close $if member branch", peek().span};
-        if (!check(lexer::TokenKind::CtIdent) || text(peek()) != "$else") break;
+        if (!check(lexer::TokenKind::CtElse)) break;
         advance();
-        if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") { advance(); continue; }
+        if (check(lexer::TokenKind::CtIf)) { advance(); continue; }
         if (!match(lexer::TokenKind::LBrace))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '{' after $else", peek().span};
         while (!check(lexer::TokenKind::RBrace) && !at_eof()) {
@@ -1420,10 +1464,12 @@ result::Result<ast::CtIfMemberPtr> Parser::parse_ct_if_member() {
     return ct;
 }
 
-result::Result<ast::ItemPtr> Parser::parse_item() {
+result::Result<ast::ItemPtr> Parser::parse_item(ast::DocComments leading_docs) {
     auto meta = parse_metadata();
     if (!meta) return meta.error();
     ast::DocComments docs = std::move(meta.value().docs);
+    for (auto& doc : docs) leading_docs.push_back(std::move(doc));
+    docs = std::move(leading_docs);
     ast::AttributeLists attrs = std::move(meta.value().attributes);
     bool pub = match(lexer::TokenKind::Pub);
     ast::ItemPtr item;
@@ -1446,7 +1492,7 @@ result::Result<ast::ItemPtr> Parser::parse_item() {
         if (!parsed) return parsed.error();
         item = ast::ItemPtr(std::move(parsed.value()));
         (void)start;
-    } else if (check(lexer::TokenKind::CtIdent) && text(peek()) == "$if") {
+    } else if (check(lexer::TokenKind::CtIf)) {
         auto parsed = parse_ct_if_item();
         if (!parsed) return parsed.error();
         item = std::move(parsed.value());
@@ -1478,7 +1524,13 @@ result::Result<ast::ItemPtr> Parser::parse_item() {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::TypeDecl) static_cast<ast::TypeDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::ImplDecl) static_cast<ast::ImplDecl&>(*item).attributes = std::move(attrs);
+        else if (item->kind == ast::Kind::CtIfItem)
+            for (const auto& attr : attrs)
+                diagnostics_.error("attributes cannot attach to a $if block", attr->span);
     }
+    if (!docs.empty() && item->kind == ast::Kind::CtIfItem)
+        for (const auto& doc : docs)
+            diagnostics_.error("doc comments cannot attach to a $if block", doc->span);
     return item;
 }
 

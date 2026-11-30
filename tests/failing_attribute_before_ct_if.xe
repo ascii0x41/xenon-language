@@ -1,0 +1,5 @@
+//! metadata is not allowed on compile-time blocks
+$[inline]
+$if FEATURE {
+    func hidden() {}
+}

@@ -13,8 +13,6 @@ enum class NumericBase : std::uint8_t { Decimal, Hex, Binary, Octal };
 
 struct TokenFlags {
     bool unsuffixed = false;
-    bool ct_if = false;
-    bool ct_else = false;
 };
 
 struct Token {

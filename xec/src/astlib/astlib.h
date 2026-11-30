@@ -572,8 +572,9 @@ namespace xenon::ast {
     struct Param final : Node {
         TypePtr type;
         DeclNamePtr name;
-        Param(source::Span span, TypePtr param_type, DeclNamePtr param_name)
-            : Node(Kind::Param, span), type(std::move(param_type)), name(std::move(param_name)) {}
+        bool mut;
+        Param(source::Span span, TypePtr param_type, DeclNamePtr param_name, bool m)
+            : Node(Kind::Param, span), type(std::move(param_type)), name(std::move(param_name)), mut(m) {}
     };
     struct MethodDecl final : Node {
         bool is_public;

@@ -1,0 +1,14 @@
+func escapes() {
+    let str :: all_string_escapes = "\n\r\t\0\\\'\"\x41\u{1F600}";
+    let str :: unicode_string = "λ";
+    let rune :: newline = '\n';
+    let rune :: carriage_return = '\r';
+    let rune :: tab = '\t';
+    let rune :: zero = '\0';
+    let rune :: backslash = '\\';
+    let rune :: apostrophe = '\'';
+    let rune :: quote = '\"';
+    let rune :: byte_escape = '\x41';
+    let rune :: unicode_escape = '\u{1F600}';
+    let rune :: unicode_scalar = 'λ';
+}

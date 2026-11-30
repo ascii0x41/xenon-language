@@ -1,0 +1,60 @@
+{
+  "command": ["build/xenon-lex", "{file}"],
+  "extension": ".xe",
+  "tests": [
+    {
+      "name": "lexer.compile_time_words_have_keyword_tokens",
+      "file": "tests/parser_conflicts.xe",
+      "stdout_contains": ["CtIf \"$if\"", "CtElse \"$else\""],
+      "tags": ["lexer", "keywords"]
+    },
+    {
+      "name": "lexer.rejects_misplaced_numeric_separators",
+      "file": "tests/lexer_invalid_numeric_separators.xe",
+      "expected": "failure",
+      "stderr_contains": [
+        "digit separator must appear between digits @ 1:2",
+        "digit separator must appear between digits @ 2:2",
+        "digit separator must appear between digits @ 3:3",
+        "a numeric literal cannot start with '_' @ 4:1",
+        "digit separator must appear between digits @ 5:2"
+      ],
+      "tags": ["lexer", "numbers"]
+    },
+    {
+      "name": "lexer.requires_lowercase_base_prefixes",
+      "file": "tests/lexer_invalid_base_prefix.xe",
+      "expected": "failure",
+      "stderr_contains": [
+        "base prefix must be lowercase @ 1:2",
+        "base prefix must be lowercase @ 2:2",
+        "base prefix must be lowercase @ 3:2"
+      ],
+      "tags": ["lexer", "numbers"]
+    },
+    {
+      "name": "lexer.requires_digits_on_both_sides_of_float_dot",
+      "file": "tests/lexer_invalid_float_shapes.xe",
+      "expected": "failure",
+      "stderr_contains": [
+        "float literals require digits after '.' @ 1:2",
+        "float literals require digits before '.' @ 2:1"
+      ],
+      "tags": ["lexer", "numbers"]
+    },
+    {
+      "name": "lexer.rejects_bad_string_and_rune_escapes",
+      "file": "tests/lexer_invalid_escapes.xe",
+      "expected": "failure",
+      "stderr_contains": ["Invalid hexadecimal escape", "Invalid Unicode escape"],
+      "tags": ["lexer", "literals"]
+    },
+    {
+      "name": "lexer.rejects_newlines_in_string_and_rune_literals",
+      "file": "tests/lexer_invalid_literal_newline.xe",
+      "expected": "failure",
+      "stderr_contains": ["Unterminated string literal", "Unterminated rune literal"],
+      "tags": ["lexer", "literals"]
+    }
+  ]
+}

@@ -118,7 +118,7 @@ list(REMOVE_ITEM XEC_SOURCES
 )
 
 add_executable(xec
-    xec/src/main.cpp
+    xec/main.cpp
     ${XEC_SOURCES}
 )
 
@@ -151,7 +151,7 @@ xenon_configure_target(xec)
 if(XENON_BUILD_TOOLS)
 
     add_executable(xenon-parse
-        tools/xenon-parse.cpp
+        xec/tools/xenon-parse.cpp
         xec/src/lexer/lexer.cpp
         xec/src/lexer/token.cpp
         xec/src/parser/parser.cpp
@@ -165,7 +165,7 @@ if(XENON_BUILD_TOOLS)
 
     # Lexer CLI
     add_executable(xenon-lex
-        tools/xenon-lex.cpp
+        xec/tools/xenon-lex.cpp
         xec/src/lexer/lexer.cpp
         xec/src/lexer/token.cpp
     )
@@ -183,7 +183,7 @@ if(XENON_BUILD_TOOLS)
 
     # AST smoke test
     add_executable(xenon-ast
-        tools/xenon_ast.cpp
+        xec/tools/xenon_ast.cpp
     )
 
     target_link_libraries(xenon-ast PRIVATE
@@ -215,5 +215,10 @@ message(STATUS "Default target:   ${DEFAULT_TARGET}")
 message(STATUS "C++ standard:     C++20")
 message(STATUS "Sanitizers:       ${ENABLE_ASAN}")
 message(STATUS "Warnings as errors: ${WARNINGS_AS_ERRORS}")
+
+if (XENON_BUILD_TOOLS)
+    message(STATUS "Build tools:       ON")
+endif()
+
 message(STATUS "=========================================")
 message(STATUS "")
