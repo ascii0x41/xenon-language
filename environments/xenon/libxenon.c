@@ -1,5 +1,7 @@
 // libxenon.c
 #include "libxenon.h"
+#include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -112,6 +114,91 @@ XENON_ABI XENON_NOTHROW void xenon_println(XENON_STR str) {
         printf("[Empty String]");
     }
     printf("\n");
+}
+
+static void xenon_panic_remainder_zero(void) {
+    static const XENON_U8 message[] = "remainder by zero";
+    xenon_panic((XENON_STR){message, sizeof(message) - 1});
+    abort();
+}
+
+#define XENON_DEFINE_SIGNED_REMAINDER(suffix, type, min_value) \
+    XENON_ABI type xenon_mod_##suffix(type a, type p) { \
+        if (p == 0) xenon_panic_remainder_zero(); \
+        if (a == (min_value) && p == -1) return 0; \
+        return (type)(a % p); \
+    } \
+    XENON_ABI type xenon_modulo_##suffix(type a, type p) { \
+        if (p == 0) xenon_panic_remainder_zero(); \
+        if (a == (min_value) && p == -1) return 0; \
+        type remainder = (type)(a % p); \
+        if (remainder != 0 && ((remainder < 0) != (p < 0))) \
+            remainder = (type)(remainder + p); \
+        return remainder; \
+    }
+
+#define XENON_DEFINE_UNSIGNED_REMAINDER(suffix, type) \
+    XENON_ABI type xenon_mod_##suffix(type a, type p) { \
+        if (p == 0) xenon_panic_remainder_zero(); \
+        return (type)(a % p); \
+    } \
+    XENON_ABI type xenon_modulo_##suffix(type a, type p) { \
+        if (p == 0) xenon_panic_remainder_zero(); \
+        return (type)(a % p); \
+    }
+
+XENON_DEFINE_SIGNED_REMAINDER(i8, XENON_I8, INT8_MIN)
+XENON_DEFINE_SIGNED_REMAINDER(i16, XENON_I16, INT16_MIN)
+XENON_DEFINE_SIGNED_REMAINDER(i32, XENON_I32, INT32_MIN)
+XENON_DEFINE_SIGNED_REMAINDER(i64, XENON_I64, INT64_MIN)
+XENON_DEFINE_SIGNED_REMAINDER(isize, XENON_ISIZE, PTRDIFF_MIN)
+XENON_DEFINE_UNSIGNED_REMAINDER(u8, XENON_U8)
+XENON_DEFINE_UNSIGNED_REMAINDER(u16, XENON_U16)
+XENON_DEFINE_UNSIGNED_REMAINDER(u32, XENON_U32)
+XENON_DEFINE_UNSIGNED_REMAINDER(u64, XENON_U64)
+XENON_DEFINE_UNSIGNED_REMAINDER(usize, XENON_SIZE)
+
+#undef XENON_DEFINE_SIGNED_REMAINDER
+#undef XENON_DEFINE_UNSIGNED_REMAINDER
+
+XENON_ABI XENON_F32 xenon_mod_f32(XENON_F32 a, XENON_F32 p) {
+    return fmodf(a, p);
+}
+
+XENON_ABI XENON_F64 xenon_mod_f64(XENON_F64 a, XENON_F64 p) {
+    return fmod(a, p);
+}
+
+static XENON_F32 xenon_modulo_float32(XENON_F32 a, XENON_F32 p) {
+    if (isnan(a) || isnan(p) || p == 0.0f || isinf(a)) return NAN;
+    if (isinf(p)) {
+        if (a == 0.0f || signbit(a) == signbit(p)) return a;
+        return p;
+    }
+    XENON_F32 remainder = fmodf(a, p);
+    if (remainder != 0.0f && signbit(remainder) != signbit(p))
+        remainder = remainder + p;
+    return remainder;
+}
+
+static XENON_F64 xenon_modulo_float64(XENON_F64 a, XENON_F64 p) {
+    if (isnan(a) || isnan(p) || p == 0.0 || isinf(a)) return NAN;
+    if (isinf(p)) {
+        if (a == 0.0 || signbit(a) == signbit(p)) return a;
+        return p;
+    }
+    XENON_F64 remainder = fmod(a, p);
+    if (remainder != 0.0 && signbit(remainder) != signbit(p))
+        remainder = remainder + p;
+    return remainder;
+}
+
+XENON_ABI XENON_F32 xenon_modulo_f32(XENON_F32 a, XENON_F32 p) {
+    return xenon_modulo_float32(a, p);
+}
+
+XENON_ABI XENON_F64 xenon_modulo_f64(XENON_F64 a, XENON_F64 p) {
+    return xenon_modulo_float64(a, p);
 }
 
 // ============================================================================

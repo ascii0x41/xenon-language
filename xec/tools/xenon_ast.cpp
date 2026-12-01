@@ -86,10 +86,11 @@ namespace {
         CHECK_NODE(make_CallExpr(span, expression(span)), CallExpr);
         CHECK_NODE(make_FieldExpr(span, expression(span), span), FieldExpr);
         CHECK_NODE(make_IndexExpr(span, expression(span), expression(span)), IndexExpr);
+        CHECK_NODE(make_ArrayLit(span, type(span)), ArrayLit);
         CHECK_NODE(make_StructLit(span, path(span)), StructLit);
-        CHECK_NODE(make_ArrayLit(span, make_ArrayType(span, expression(span), type(span))), ArrayLit);
         CHECK_NODE(make_SizeofExpr(span, type(span)), SizeofExpr);
         CHECK_NODE(make_AlignofExpr(span, type(span)), AlignofExpr);
+        CHECK_NODE(make_NumericLimitExpr(span, NumericLimitKind::Max, type(span)), NumericLimitExpr);
         CHECK_NODE(make_CastExpr(span, CastKind::Saturate, type(span), expression(span)), CastExpr);
         CHECK_NODE(make_RefExpr(span, RefPtrKind::Ref, true, expression(span)), RefExpr);
         CHECK_NODE(make_PtrExpr(span, RefPtrKind::Ptr, false, expression(span)), PtrExpr);
@@ -115,7 +116,7 @@ namespace {
         CHECK_NODE(make_FieldDecl(span, false, type(span), span), FieldDecl);
         CHECK_NODE(make_ImplDecl(span, path(span)), ImplDecl);
         CHECK_NODE(make_FuncDecl(span, true, span), FuncDecl);
-        CHECK_NODE(make_Param(span, type(span), decl_name(span)), Param);
+        CHECK_NODE(make_Param(span, type(span), decl_name(span), false), Param);
         CHECK_NODE(make_SelfParam(span, SelfParamKind::RefMut), SelfParam);
         CHECK_NODE(make_CtIfItem(span), CtIfItem);
         CHECK_NODE(make_CtIfField(span), CtIfField);

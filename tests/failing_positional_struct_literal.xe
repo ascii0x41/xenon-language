@@ -1,0 +1,7 @@
+type %Point {
+    i32 :: x;
+}
+
+func invalid() {
+    let %Point :: point = %Point { 1 };
+}

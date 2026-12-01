@@ -15,7 +15,7 @@ namespace xenon::ast {
         BuiltinType, NamedType, RefType, PtrType, ArrayType, FuncType, AutoType,
         IntLit, FloatLit, StrLit, RuneLit, BoolLit, NullptrLit, NameRef, SelfExpr,
         ParenExpr, UnaryExpr, BinaryExpr, CondExpr, CallExpr, FieldExpr, IndexExpr,
-        StructLit, ArrayLit, SizeofExpr, AlignofExpr, CastExpr, RefExpr, PtrExpr,
+        ArrayLit, StructLit, SizeofExpr, AlignofExpr, NumericLimitExpr, CastExpr, RefExpr, PtrExpr,
         Block, ExprStmt, VarDecl, AssignStmt, IncDecStmt, ReturnStmt, BreakStmt,
         ContinueStmt, IfStmt, WhileStmt, DoWhileStmt, DoStmt, CtIfStmt,
         SourceFile, ModuleDecl, ImportDecl, TypeDecl, FieldDecl, ImplDecl, FuncDecl,
@@ -30,7 +30,8 @@ namespace xenon::ast {
         F32, F64, Bool, Rune, Char
     };
     enum class NumericBase { Decimal, Hexadecimal, Binary, Octal };
-    enum class UnaryOp { Negate, LogicalNot, BitwiseNot };
+    enum class UnaryOp { Negate, LogicalNot, BitwiseNot, Dereference };
+    enum class NumericLimitKind { Min, Max, Tiny, Epsilon };
     enum class BinaryOp {
         Add, Subtract, Multiply, Divide, Power, ShiftLeft, ShiftRight,
         Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual,
@@ -75,10 +76,11 @@ namespace xenon::ast {
             case Kind::CallExpr: return "CallExpr";
             case Kind::FieldExpr: return "FieldExpr";
             case Kind::IndexExpr: return "IndexExpr";
-            case Kind::StructLit: return "StructLit";
             case Kind::ArrayLit: return "ArrayLit";
+            case Kind::StructLit: return "StructLit";
             case Kind::SizeofExpr: return "SizeofExpr";
             case Kind::AlignofExpr: return "AlignofExpr";
+            case Kind::NumericLimitExpr: return "NumericLimitExpr";
             case Kind::CastExpr: return "CastExpr";
             case Kind::RefExpr: return "RefExpr";
             case Kind::PtrExpr: return "PtrExpr";
@@ -155,7 +157,13 @@ namespace xenon::ast {
     XENON_AST_ENUM_TO_STRING(UnaryOp,
         case UnaryOp::Negate: return "-";
         case UnaryOp::LogicalNot: return "!";
-        case UnaryOp::BitwiseNot: return "~";)
+        case UnaryOp::BitwiseNot: return "~";
+        case UnaryOp::Dereference: return "*";)
+    XENON_AST_ENUM_TO_STRING(NumericLimitKind,
+        case NumericLimitKind::Min: return "$min";
+        case NumericLimitKind::Max: return "$max";
+        case NumericLimitKind::Tiny: return "$tiny";
+        case NumericLimitKind::Epsilon: return "$epsilon";)
     XENON_AST_ENUM_TO_STRING(BinaryOp,
         case BinaryOp::Add: return "+";
         case BinaryOp::Subtract: return "-";
@@ -370,6 +378,12 @@ namespace xenon::ast {
         IndexExpr(source::Span span, ExpressionPtr object, ExpressionPtr subscript)
             : Node(Kind::IndexExpr, span), base(std::move(object)), index(std::move(subscript)) {}
     };
+    struct ArrayLit final : Node {
+        TypePtr explicit_type;
+        std::vector<ExpressionPtr> elements;
+        ArrayLit(source::Span span, TypePtr type = nullptr, std::vector<ExpressionPtr> values = {})
+            : Node(Kind::ArrayLit, span), explicit_type(std::move(type)), elements(std::move(values)) {}
+    };
     struct FieldInit {
         source::Span name;
         ExpressionPtr value;
@@ -380,12 +394,6 @@ namespace xenon::ast {
         StructLit(source::Span span, PathPtr path, std::vector<FieldInit> initializers = {})
             : Node(Kind::StructLit, span), type_path(std::move(path)), fields(std::move(initializers)) {}
     };
-    struct ArrayLit final : Node {
-        TypePtr array_type;
-        std::vector<ExpressionPtr> elements;
-        ArrayLit(source::Span span, TypePtr type, std::vector<ExpressionPtr> values = {})
-            : Node(Kind::ArrayLit, span), array_type(std::move(type)), elements(std::move(values)) {}
-    };
     struct SizeofExpr final : Node {
         TypePtr type;
         SizeofExpr(source::Span span, TypePtr value) : Node(Kind::SizeofExpr, span), type(std::move(value)) {}
@@ -393,6 +401,12 @@ namespace xenon::ast {
     struct AlignofExpr final : Node {
         TypePtr type;
         AlignofExpr(source::Span span, TypePtr value) : Node(Kind::AlignofExpr, span), type(std::move(value)) {}
+    };
+    struct NumericLimitExpr final : Node {
+        NumericLimitKind limit;
+        TypePtr type;
+        NumericLimitExpr(source::Span span, NumericLimitKind value, TypePtr target)
+            : Node(Kind::NumericLimitExpr, span), limit(value), type(std::move(target)) {}
     };
     struct CastExpr final : Node {
         CastKind cast;
@@ -666,10 +680,11 @@ namespace xenon::ast {
     XENON_AST_FACTORY(CallExpr)
     XENON_AST_FACTORY(FieldExpr)
     XENON_AST_FACTORY(IndexExpr)
-    XENON_AST_FACTORY(StructLit)
     XENON_AST_FACTORY(ArrayLit)
+    XENON_AST_FACTORY(StructLit)
     XENON_AST_FACTORY(SizeofExpr)
     XENON_AST_FACTORY(AlignofExpr)
+    XENON_AST_FACTORY(NumericLimitExpr)
     XENON_AST_FACTORY(CastExpr)
     XENON_AST_FACTORY(RefExpr)
     XENON_AST_FACTORY(PtrExpr)

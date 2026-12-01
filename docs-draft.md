@@ -6,7 +6,7 @@
 - Design principles: explicit over implicit; predictable numerics; fail loudly at compile time.
 - Non-goals: source compatibility with other languages, transpilation, a garbage-collected runtime, relaxed floating-point modes.
   - There is no "fast-math" mode, compiler flag or attribute, and there never will be. No build setting may permit reassociation, implicit contraction, flushing of subnormals, or ignoring NaN, infinity or signed zero. The same source gives the same bits on every target, at every optimisation level, in every build mode.
-- Mental model: a program is a set of modules, one `.xe` file per module. Execution begins at a function the selected environment requires (`main::main` for the `xenon` environment).
+- Mental model: a program is a set of modules, one `.xe` file per module. Execution begins at a function the selected environment requires (`main.main` for the `xenon` environment).
 
 ---
 
@@ -38,10 +38,9 @@
   - `$sizeof(T)` and `$alignof(T)` give the size and alignment in bytes as compile-time `usize` constants.
 
 - [ ] Limits (intrinsics; each is a constant expression of type `T`)
-  - `$min(T)`, `$max(T)` for every integer type: the smallest and largest value. `$min(i8)` is `-128`, `$max(u64)` is `0xFFFF_FFFF_FFFF_FFFF`.
-  - `$min(T)`, `$max(T)` for `f32` and `f64`: the most negative and most positive finite values. `$min(f64)` is `-$max(f64)`, not the smallest positive value (unlike C's `DBL_MIN`).
-  - `$tiny(T)`: the smallest positive normal value (`f32`, `f64`).
-  - `$epsilon(T)`: the gap between `1.0` and the next representable value (`f32`, `f64`).
+  - `$min(T)` and `$max(T)` are available for every integer and floating-point type. For integers they are the smallest and largest value. For floats they are the most negative and most positive finite values; `$min(f64)` is `-$max(f64)`, not the smallest positive value (unlike C's `DBL_MIN`).
+  - `$tiny(T)` gives the smallest positive normal value and `$epsilon(T)` the gap above `1.0`; both are available for `f32` and `f64`.
+  - All four forms are constant expressions: `const i64 :: $LIMIT = $max(i64) / 2;`.
   - These replace associated constants on primitive types, which do not exist: there is no `impl` on primitive types (see Types › `impl`).
 
 - [ ] Implicit conversions (this list is complete)
@@ -57,7 +56,7 @@
 
 - [ ] Integer arithmetic
   - Overflow, including `$min(iN) / -1`, is a program error. Debug builds panic. Release builds wrap (two's complement). A program whose result depends on release-mode wrapping is incorrect; use `$truncate` where wrapping is intended.
-  - Division truncates toward zero. `%mod` gives a remainder with the sign of the dividend; `%modulo` gives one with the sign of the divisor (see Expressions).
+  - Division truncates toward zero. `mod(a, p)` gives a remainder with the sign of the dividend; `modulo(a, p)` gives one with the sign of the divisor (see Runtime).
   - Integer division and remainder by zero panic in every build mode.
 
 - [ ] Explicit conversions
@@ -125,7 +124,7 @@
     let auto :: k = 1 / 2;   // both literals default to i32: 0
     ```
 
-  - Write float values as float literals. `/`, `%mod` or `%modulo` with two unsuffixed integer literals that become a float type produces a warning suggesting `1.0 / 2.0`.
+  - Write float values as float literals. `/` with two unsuffixed integer literals that become a float type produces a warning suggesting `1.0 / 2.0`.
   - This leniency is for literals only. A variable of integer type never converts to a float implicitly (see Primitives › Implicit conversions).
   - Provisional types never escape: after semantic analysis every expression has a concrete type.
   - The value must be representable in the resolved type, otherwise it is a compile error (`let u8 :: x = 300;`).
@@ -149,26 +148,25 @@
 
 - [ ] Character literals
   - Single quotes containing exactly one Unicode scalar value.
-  - Escapes: `\n \t \r \0 \\ \' \" \u{…}` (1–6 hexadecimal digits).
+  - Escapes: `\n \t \r \0 \\ \' \" \xHH \u{…}` (`\xHH` has exactly two hexadecimal digits; `\u{…}` has 1–6).
   - Type `char` or `rune` from context; `rune` by default. In a `char` context the value must be at most U+007F, so `let char :: c = 'é';` is an error.
   - Errors: `''`, `'ab'`, a surrogate, a value above U+10FFFF, a bare newline.
 
 - [ ] String literals
   - Double quotes, UTF-8, the same escapes as character literals. The result must be valid UTF-8, so `"\u{D800}"` is an error.
-  - Raw strings `r"…"` and `r#"…"#` process no escapes.
   - The type is always `str`.
   - Not a place: `$ref("hello")` is an error.
 
 - [ ] `true`, `false` and `nullptr`.
 
 - [ ] Array literals
-  - List form only: `[a, b, c]`. No typed form, no repeat form, no empty literal (zero-length arrays are invalid).
-  - With an expected type, the element type comes from it and the element count must match: `let [3]f32 :: a = [1.0, 2.0, 3.0];`.
-  - Without one, the elements' provisional types are unified: `[1, 2]` is `[2]i32`, `[1.0, 2.0]` is `[2]f64`, `[1, 2.5]` is `[2]f64`.
+  - Untyped: `[1, 2, 3]`. The element count determines the array length; the element type comes from an expected array type or the elements' resolved types.
+  - Typed: `[3]i32 { 1, 2, 3 }`. The explicit type supplies the length and element type; the number of values must match the length.
+  - Both forms require at least one element and allow a trailing comma. An empty array literal is not supported.
+  - For example, `let [3]i32 :: a = [1, 2, 3];` takes its element type from the declaration, while `let auto :: b = [1, 2, 3];` defaults the unsuffixed elements to `i32`.
 
 - [ ] Struct literals
-  - Named: `%Point { x: 1, y: 2 }`, in any order. Positional: `%Point { 1, 2 }`, in declaration order. The two forms cannot be mixed.
-  - There is no shorthand: `%Point { x, y }` is positional.
+  - Named fields only: `%Point { x: 1, y: 2 }`, in any order.
   - Every field must be initialised exactly once. A missing field is a compile error.
   - Only fields accessible from the current module may be initialised. A type with any private field can therefore only be built in its own module; elsewhere, use a public constructor such as `%Age.init(42)`.
   - `T { … }` is for struct types only: `usize { 42 }` is an error. Write `42usize` or `$cast(usize, x)`.
@@ -328,23 +326,23 @@
   - A call that returns a reference is a place: it denotes the referent.
 - [ ] Evaluation order is left to right: operands, call arguments, and the elements of array and struct literals. In an assignment the left-hand place is evaluated before the right-hand side. `&&`, `||` and the ternary are the only exceptions (see below).
 
-- [ ] Unary operators `+ - ~ ! *`
-  - `+` and `-`: numeric types. `-` on an unsigned type is a compile error.
+- [ ] Unary operators `- ~ ! *`
+  - `-`: numeric types. `-` on an unsigned type is a compile error.
   - `~`: bitwise NOT, integers only.
   - `!`: `bool` only.
   - `*`: raw-pointer dereference, inside `unsafe` only. `*r` on a reference is a type error.
   - `$ref` and `$ptr` are special forms, not operators (see Memory).
 
-- [ ] Arithmetic `+ - * /`, `%mod`, `%modulo`
+- [ ] Arithmetic `+ - * /`
   - Both operands are converted to a common type using the implicit conversions (see Primitives). If there is none, it is a compile error, so mixed signedness and integer/float mixes are errors.
-  - `%mod` and `%modulo` are defined on integers and floats. They match Fortran's `MOD` and `MODULO`.
-    - `a %mod b` is the remainder of truncating division: `a - (a / b) * b`. It has the sign of `a`. `7 %mod -3` is `1`, `-7 %mod 3` is `-1`.
-    - `a %modulo b` is the remainder of floored division. It has the sign of `b`. `7 %modulo -3` is `-2`, `-7 %modulo 3` is `2`.
+  - Remainder is provided by the `mod(a, p)` and `modulo(a, p)` runtime functions, matching Fortran's `MOD` and `MODULO`; there is no remainder operator.
+    - `mod(a, p)` is the remainder of truncating division: `a - trunc(a / p) * p`. It has the sign of `a`. `mod(7, -3)` is `1`, `mod(-7, 3)` is `-1`.
+    - `modulo(a, p)` is the remainder of floored division. It has the sign of `p`. `modulo(7, -3)` is `-2`, `modulo(-7, 3)` is `2`.
     - For unsigned operands the two are identical.
-    - Integers: both panic when `b` is zero, in every build mode. `$min(iN) %mod -1` and `$min(iN) %modulo -1` are `0` and do not overflow.
-    - Floats, `%mod`: `a - trunc(a / b) * b`, computed exactly. The result is always representable, so it is identical on every target (the same as C's `fmod`). A zero result has the sign of `a`.
-    - Floats, `%modulo`: if `a %mod b` is non-zero and its sign differs from `b`'s, the result is `(a %mod b) + b`, rounded; otherwise it is `a %mod b`. Because of that rounding, a tiny `a` can produce `b` itself: `-1.0e-30 %modulo 1.0` is `1.0`.
-    - Floats, special cases: if `b` is zero, `a` is infinite, or either operand is NaN, the result is NaN (no panic). If `b` is infinite and `a` finite, `%mod` gives `a`; `%modulo` gives `a` when `a` is zero or has `b`'s sign, and `b` otherwise.
+    - Integers: both panic when `p` is zero, in every build mode. `mod($min(iN), -1)` and `modulo($min(iN), -1)` are `0` and do not overflow.
+    - Floats, `mod`: the result matches C's `fmod`; a zero result has the sign of `a`.
+    - Floats, `modulo`: if `mod(a, p)` is non-zero and its sign differs from `p`'s, the result is `mod(a, p) + p`, rounded; otherwise it is `mod(a, p)`. Because of that rounding, a tiny `a` can produce `p` itself: `modulo(-1.0e-30, 1.0)` is `1.0`.
+    - Floats, special cases: if `p` is zero, `a` is infinite, or either operand is NaN, the result is NaN (no panic). If `p` is infinite and `a` finite, `mod(a, p)` gives `a`; `modulo(a, p)` gives `a` when `a` is zero or has `p`'s sign, and `p` otherwise.
     - IEEE 754's own `remainder` operation (quotient rounded to nearest) is a third, different operation and is not an operator.
   - Integer overflow, division and division by zero: see Primitives › Integer arithmetic.
   - Arithmetic on pointers: see Memory › Pointer arithmetic.
@@ -376,11 +374,11 @@
 
 - [ ] Logical `&& ||`: `bool` operands. The right operand is evaluated only when needed.
 
-- [ ] Assignment `= += -= *= /= %mod= %modulo= &= |= ^= <<= >>=`
+- [ ] Assignment `= += -= *= /= &= |= ^= <<= >>=`
   - The left side must be a mutable place. The right side must convert implicitly to the left side's type.
   - The result type is `void`, so `a = b = c` and `if a = b` are errors.
   - `a op= b` means `a = a op b`, with the place `a` evaluated once.
-  - There is no `++` or `--`. Write `+= 1`.
+  - `++` and `--` are separate prefix or postfix statements; they are not expressions.
 
 - [ ] Postfix
   - Indexing `a[i]`:
@@ -411,23 +409,27 @@
   | 9 | `&` | left |
   | 10 | `<< >>` | left |
   | 11 | `+ -` | left |
-  | 12 | `* / %mod %modulo` | left |
-  | 13 | unary `+ - ~ ! *` | prefix |
+  | 12 | `* /` | left |
+  | 13 | unary `- ~ ! *` | prefix |
   | 14 | `**` | right |
   | 15 | postfix `[]`, `()`, `%` (member), `.` (associated function) | left |
 
   - Equality and ordering are non-associative: `a < b < c` and `a == b == c` are parse errors.
   - Bitwise operators bind tighter than equality, unlike C: `f & M == E` means `(f & M) == E`.
   - Lexer note: `**` in prefix position is two dereferences (`**p`), and in a type it is a pointer to a pointer (`**T`).
-  - Lexer note: `%mod` and `%modulo` are single tokens, so `mod` and `modulo` are reserved words and cannot be used as field or method names. Otherwise `a%mod` would be ambiguous.
 
 ---
 
 ## Statements
 
-- [ ] Statement kinds: `let`, `const`, expression statement, assignment, block, `unsafe` block, `if`, `while`, `return`, `break`, `continue`.
+- [ ] Statement kinds include declarations, expression statements, assignments, increment/decrement statements, blocks, `if`, `while`, both `do` loops, `$if`, `return`, `break` and `continue`.
 - [ ] There is no `for` in v0.1 (it needs iterators; planned for v0.2).
 - [ ] Blocks and `if` are statements, never values. `let auto :: x = if ...` is an error; use `?:` for a conditional value.
+- [ ] `while condition { ... }` tests the condition before each iteration.
+- [ ] `do { ... } while condition;` executes the body before testing the condition.
+- [ ] Count-controlled loops use `do type :: name in range(...) { ... }`; `type` may be `auto`, and `_` may be used for an unused loop variable. `range(...)` is an ordinary function call.
+- [ ] Compile-time conditionals use `$if condition { ... }`, followed optionally by `$else $if condition { ... }` branches and a final `$else { ... }`. They are allowed at item, statement, struct-body and impl-body level. Their conditions must be compile-time evaluable.
+- [ ] Doc comments and attributes do not attach to `$if` blocks, parameters or statements. Attributes attach only to items, struct fields and methods.
 
 - [ ] Blocks
   - `{ ... }` introduces a scope. A block has no value.
@@ -439,12 +441,27 @@
   - `expr;` evaluates the expression and discards its value.
   - It must be a call (function, method or intrinsic). Any other expression statement, such as `a + b;` or `x;`, is a compile error because it has no effect.
   - A `void` call is valid here and nowhere that needs a value.
+  - `_` is only a binding name. `_ = f();` and `_` in an expression are errors.
 
 - [ ] `if` / `else if` / `else`
   - The condition must be `bool`. Braces are always required.
+  - A struct or typed array literal in an `if`, `while` or `$if` condition must be parenthesized so `{` is not confused with the body.
 
 - [ ] `while`
   - The condition must be `bool` and is evaluated before every iteration. Braces are required. No `else`.
+
+- [ ] `do` loops
+  - `do { ... } while condition;` tests after each iteration. The trailing semicolon is required.
+  - `do type :: i in range(start, stop, step) { ... }` is count-controlled; `type` may be `auto`. The loop variable is declared like other bindings and may be `_` if unused.
+  - There is no `loop` keyword. The token after `do` selects the form: `{` starts do-while; otherwise a type or `auto` starts the count-controlled loop.
+
+- [ ] `$if`
+  - Compile-time conditionals have the same branch shape as runtime `if`, but select branches during compilation.
+  - Allowed at item, statement, struct-body and impl-body level. Not allowed on parameters, and doc comments or attributes cannot attach to a `$if` block.
+
+- [ ] Increment and decrement
+  - `++place;`, `--place;`, `place++;` and `place--;` are statements. The target must be a mutable place.
+  - They are not expressions, so `a[i++] = i` is invalid.
 
 - [ ] `break` / `continue`
   - Apply to the innermost loop. No labels in v0.1. Using either outside a loop is an error.
@@ -490,7 +507,7 @@
     - after an `if` chain that has an `else`, if it is definitely assigned at the end of every branch that does not terminate. Without an `else`, only if it was assigned before the `if`.
     - after a `while`, if it was assigned before the loop. For `while true`, if it is assigned at every `break`.
   - In unreachable code every binding counts as assigned.
-  - A binding must be assigned as a whole before any field or element is written. Use a struct or array literal.
+  - A binding must be assigned as a whole before any field or element is written. Use a named struct literal for struct values.
 
 - [ ] `static`
   - `[pub] static let [mut] T :: name = expr;`, inside `impl` blocks only.
@@ -501,7 +518,7 @@
 - [ ] `const`
   - `[pub] const T :: $NAME = expr;`. The name is `$` followed by an upper-case letter.
   - Allowed wherever a declaration is allowed:
-    - at module level (and in global-scope files): named `$NAME` inside the module, `path::$NAME` from another module
+    - at module level (and in global-scope files): named `$NAME` inside the module, `path.$NAME` from another module
     - inside an `impl` block: named `%Type.$NAME`
     - inside a function body: visible from the declaration to the end of the block, like `let`
   - The type must be written explicitly; `auto` is not allowed. A reference type is not allowed.
@@ -515,7 +532,7 @@
     - a literal, or a constant
     - a unary, binary or ternary operator applied to constant expressions, except `float ** float`
     - `$cast`, `$saturate`, `$truncate`, `$bitcast`, `$sizeof` or `$alignof` with constant operands
-    - an array or struct literal whose elements are constant expressions
+    - a struct literal whose field values are constant expressions
   - Not constant expressions: function and method calls, variables, statics (even immutable ones), `$ref`, `$ptr`, pointer dereference, and volatile access.
   - Evaluation follows run-time semantics exactly, with two differences:
     - Anything that would panic at run time is a compile error, in every build mode. In particular, integer overflow is always an error, never wrapping, so a constant's value never depends on the build mode.
@@ -530,7 +547,7 @@
 - [ ] `type` declarations: `type %Name { [pub] T :: field; ... }`
   - User-defined type names carry the `%` sigil.
   - Nominal: two types with identical fields are still distinct.
-  - Declaration order fixes the order of positional struct literals. The memory layout (field order, padding) is unspecified, and the compiler may reorder fields. `$[layout("C")]` fixes the layout (see Attributes).
+  - Struct literals name their fields, so declaration order does not affect literal syntax. The memory layout (field order, padding) is unspecified, and the compiler may reorder fields. `$[layout("C")]` fixes the layout (see Attributes).
   - Fields and `impl` members share one namespace per type: a method, static function, static binding or constant may not have the same name as a field. It is a redeclaration error.
   - No direct self-containment: `%Node` cannot contain a `%Node` or a `[N]%Node`. Recursion through a raw pointer (`*%Node`) is allowed.
   - Empty types are allowed (`type %Empty {}`) and have size 0. Pointer arithmetic on a pointer to a zero-sized type is a compile error.
@@ -631,12 +648,12 @@
 
 - [ ] Required functions
   - The language does not require `main`. The selected environment's `required_functions` list names the functions a program must define, with their signatures. An omitted return type means `void`.
-  - The hosted `xenon` environment on POSIX targets requires `main::main(usize, **u8) -> i32 | void`:
+  - The hosted `xenon` environment on POSIX targets requires `main.main(usize, **u8) -> i32 | void`:
     - the argument count, and a pointer to the first of that many arguments
     - each argument is the operating system's own NUL-terminated byte string, unchanged. No encoding is guaranteed, so arguments are not `str`. Reading them requires `unsafe`.
     - the return value is the process exit code. A `void` `main` exits with code 0.
-  - On Windows targets, the `xenon` environment requires `main::main() -> i32 | void`. Programs receive no arguments on Windows in v0.1.
-  - The illustrative `caesium` environment would require `main::setup()` and `main::loop()`.
+  - On Windows targets, the `xenon` environment requires `main.main() -> i32 | void`. Programs receive no arguments on Windows in v0.1.
+  - The illustrative `caesium` environment would require `main.setup()` and `main.loop()`.
   - An entry is the widest signature the environment calls. A program may omit trailing parameters, so `main()`, `main(usize)` and `main(usize, **u8)` all satisfy the `xenon` entry. Parameters may not be retyped, reordered or added. The return type must be one the entry lists.
   - See Compiler Toolchain › Required Functions.
 
@@ -647,17 +664,17 @@
 ### Files and module declarations
 
 - [ ] One source file is one module. There are no inline modules.
-- [ ] A file that begins with `module path;` declares a named module. `path` is one or more identifiers joined by `::` (`module physics::units;`).
+- [ ] A file that begins with `module path;` declares a named module. `path` is one or more identifiers joined by `.` (`module physics.units;`).
 - [ ] A file without a `module` declaration is a **global-scope file** (see Global scope).
 - [ ] `import` declarations follow the `module` declaration (or open a global-scope file) and come before every other declaration.
 - [ ] A module's name comes only from its declaration. File names and directories are irrelevant, and the analyser never assumes a layout.
-- [ ] Nesting is only naming: `a` and `a::b` may both exist and have no relationship. A prefix alone is not a module, so `import verification;` is an error if only `verification::age` exists.
+- [ ] Nesting is only naming: `a` and `a.b` may both exist and have no relationship. A prefix alone is not a module, so `import verification;` is an error if only `verification.age` exists.
 
 ### Discovery
 
 - [ ] The project's modules are exactly the files listed in `project.source_files` in `xenon.toml`, with paths relative to the project root (the directory containing `xenon.toml`). Nothing in the project is discovered automatically.
 - [ ] Standard-library modules are the one exception. They are found under `<installation>/stdlib/<name>/module.toml` and parsed only when a module imports them (see Compiler Toolchain › Standard Library).
-- [ ] Every standard-library module is named under the reserved root `std` (`std::math`, `std::io`). A user module whose name is `std` or starts with `std::` is an error. A new standard-library module can therefore never clash with an existing program.
+- [ ] Every standard-library module is named under the reserved root `std` (`std.math`, `std.io`). A user module whose name is `std` or starts with `std.` is an error. A new standard-library module can therefore never clash with an existing program.
 - [ ] The environment supplies `runtime.xe`, a global-scope file that is not listed in `source_files` (see Runtime).
 - [ ] Errors:
   - two files declaring the same module name
@@ -669,23 +686,23 @@
 ### Imports
 
 - [ ] `import path;` imports a whole module. There are no aliases, globs, item imports or `use`.
-- [ ] An imported module's items are named by its full path: after `import utils::helpers;`, write `utils::helpers::f()`. There is no last-segment shorthand.
+- [ ] An imported module's items are named by its full path: after `import utils.helpers;`, write `utils.helpers.f()`. There is no last-segment shorthand.
 - [ ] There is no `crate`, `self` or `super` path root.
 - [ ] Imports are not transitive and are never re-exported. If `a` imports `b`, a module that imports `a` must also import `b` to name `b`'s items.
 - [ ] An import whose module is never named produces a warning.
 
 ### Paths
 
-- [ ] `::` separates module path segments from each other and from the item: `math::add`, `physics::$K_E`, `geometry::%Point`.
-- [ ] `.` reaches a type's static members: `%Counter.total`, `geometry::%Point.origin()`, `%Vector2.$ZERO`.
-- [ ] A leading `::` names the global scope: `::say`, `::%Buffer`.
+- [ ] `.` separates module path segments and reaches a module's or type's members: `math.add`, `physics.$K_E`, `geometry.%Point`, `%Counter.total`, `geometry.%Point.origin()`, `%Vector2.$ZERO`.
+- [ ] `%` accesses a value's field or method: `particle%position`, `vector%length()`. It is never a namespace separator.
+- [ ] `::` is used only between a type and a declaration name, as in `f64 :: value`.
 - [ ] Sigils keep paths unambiguous: `$` marks constants and intrinsics, `%` marks types, and plain identifiers are modules, functions and variables.
 
 ### Name lookup
 
 - [ ] An unqualified name is looked up in the local scopes from innermost outward, then in the current module, then in the global scope.
 - [ ] Imported modules are never searched. Their items always need a full path.
-- [ ] The first scope that declares the name wins, together with all its overloads. Declarations of the same name in outer scopes are hidden, not merged: a module function `say(i32)` hides the global `say(str)`, so write `::say("hi")`.
+- [ ] The first scope that declares the name wins, together with all its overloads. Declarations of the same name in outer scopes are hidden, not merged: a module function `say(i32)` hides the global `say(str)`, so use a distinct name or qualify the module item.
 - [ ] An unresolved name is a compile error.
 
 ### Global scope
@@ -711,7 +728,7 @@
 
   func main() -> i32 {
       say("Ping");     // ordinary lookup reaches the global scope
-      ::say("Pong");   // explicit global scope
+      say("Pong");     // global-scope lookup is implicit
       return 0;
   }
   ```
@@ -728,7 +745,7 @@
 - [ ] A type with a private field can only be built by a struct literal inside its own module. A `pub static func` constructor is then the only way in, so it can enforce the type's invariants:
 
   ```xenon
-  module verification::age;
+  module verification.age;
 
   pub type %Age {
       u8 :: years;   // private
@@ -745,13 +762,14 @@
   }
   ```
 
-  In another module, `verification::age::%Age.init(42)` is valid and `verification::age::%Age { years: 200 }` is a compile error.
+  In another module, `verification.age.%Age.init(42)` is valid and `verification.age.%Age { years: 200 }` is a compile error.
 
 ---
 
 ## Attributes
 
 - [ ] An attribute is written `$[name]` or `$[name(args)]` on the line(s) directly before a declaration. Several attributes may be stacked, in any order.
+- [ ] Attributes attach to items, struct fields and methods. They cannot attach to `module`, `import`, `$if` blocks, parameters or statements. `//!` doc comments are separate tokens and may document `module`, `import` and items, as well as struct fields and methods.
 - [ ] Arguments are literals. In v0.1 every attribute argument is a string literal.
 - [ ] An unknown attribute, an attribute on a declaration it does not apply to, a wrong argument, and the same attribute twice on one declaration are all compile errors.
 - [ ] v0.1 defines exactly three attributes:
@@ -910,7 +928,10 @@
   - **`panic(str)`:** `$[noreturn]`. Reports the message in an environment-defined way and terminates the program with a non-zero exit status. There is no unwinding. Every panic the spec describes (bounds checks, overflow in debug builds, failed `$cast`, and so on) behaves this way.
   - **`exit(i32)`:** `$[noreturn]`. Terminates the program with the given exit status.
   - **`assert(bool, str)`:** panics with the message when the condition is `false`, in every build mode.
+  - **`print(str)`:** writes the string's bytes to standard output, unchanged. No newline is added.
+  - **`println(str)`:** `print`, followed by `"\n"`. The newline is always `\n`, on every target.
   - **`abs`:** overloads for `i8`, `i16`, `i32`, `i64`, `isize`, `f32` and `f64`. Integer `abs` of `$min(iN)` overflows (see Primitives › Integer arithmetic). Float `abs` clears the sign bit, as IEEE 754 specifies, so `abs(-0.0)` is `0.0` and NaN stays NaN.
+  - **`mod` and `modulo`:** overloads for every integer type and `f32`/`f64`. They match Fortran `MOD` and `MODULO` respectively; they are functions, not operators.
   - **`sqrt`:** `f32` and `f64` overloads, correctly rounded, as IEEE 754 requires.
   - **`exp`:** `f32` and `f64` overloads. Accuracy is implementation-defined and must be documented, as for `float ** float`.
   - **`is_nan`, `is_inf`, `is_finite`:** `f32` and `f64` overloads. Classify by bit pattern, so they are exact and never raise a floating-point exception. `is_inf` is true for both infinities. `is_finite` is false for NaN and both infinities.

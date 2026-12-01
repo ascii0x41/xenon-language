@@ -68,6 +68,7 @@ private:
     result::Result<ast::ExpressionPtr> parse_power();
     result::Result<ast::ExpressionPtr> parse_postfix();
     result::Result<ast::ExpressionPtr> parse_primary();
+    result::Result<ast::ExpressionPtr> parse_array_lit();
     result::Result<ast::ExpressionPtr> parse_struct_lit(ast::PathPtr path, source::Span start);
     result::Result<ast::ExpressionPtr> parse_intrinsic_expr();
     result::Result<std::vector<ast::ExpressionPtr>> parse_argument_list();

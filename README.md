@@ -1,97 +1,89 @@
-# Xenon 0.1 (pre-release)
-
-Xenon is a compiled, statically-typed, scientific-computation-first systems language focused on performance, correctness, and expressive low-level programming.
-
-## Project Goals
-
-Xenon aims to explore:
-- safe systems programming
-- scientific and numerical computing
-- modern compiler architecture
-- accurate, precise, and predicable yet expressive language design
-
-
-## Note: WIP
-> The lexer and parser are functional.
-> The semantic analyzer is under development.
-> Code generation is not implemented yet.
-
-## Note: Memory Safety
-Xenon does not currently enforce memory safety at the compiler level.
-References are not lifetime-checked. This is planned for a future version.
-
-## Project Status
-
-| Component            | Status         |
-|---------------------|----------------|
-| Lexer               | Complete       |
-| Parser              | Complete       |
-| Semantic analyser   | In progress    |
-| Code generator      | Not started    |
+# Xenon v0.1.3
 
 ## Getting Started With Xenon
 
 ### Requirements
 
-* **python**
-* **cmake**
-* **clang**
-* **llvm**
+- **Python 3**
+- **CMake**
+- **Clang**
+- **LLVM**
 
-> Note: **python** and **cmake** are only required to build the
+> Python and CMake are only needed to build the compiler, not to use it.
 
 ### Build the compiler
 
 ```bash
 git clone https://github.com/ascii0x41/xenon-language.git
 cd xenon-language
-python installer.py```
+python installer.py
+```
 
-This produces the compiler executable `xec` that is now usable in the terminal
+This builds the compiler, `xec`, and installs it so that you can run it from your terminal.
 
-### Run the compiler help
+> On some systems the Python 3 command is `python3` rather than `python`.
+
+### Check the installation
 
 ```bash
 xec help
-``` 
+```
 
-### Creating Your First Project
+This lists the available commands.
+
+### Create your first project
 
 ```bash
+mkdir hello
+cd hello
 xec init
 ```
 
-This produces a `xenon.toml` file and a `src/main.xe` source file.
-For more about `xenon.toml`, see [xenon-toml.md](docs/compiler/xenon-toml.md)
+`xec init` sets up a project in the current directory. It creates:
 
-### Compiling Your Project
+- `xenon.toml`, the project file. It lists the project's source files and settings. See [xenon.toml](docs/compiler/xenon-toml.md).
+- `src/main.xe`, the main module, containing the program's entry point `main::main` and the following program:
+
+```xenon
+module main;
+
+func main() {
+    println("Hello, world!");
+}
+```
+
+### Build and run your project
 
 ```bash
 xec build
 ```
 
-This produces an executable in the `binary` directory/folder.
+This compiles the project and writes the executable to the `binary` directory, named after the project. Run it:
 
-Xenon currently supports:
-- `xec build` – validate a project using `xenon.toml`
-- `xec check` – parse and validate a project using `xenon.toml`
+```bash
+./binary/hello          # Linux and macOS
+```
 
-For detailed commands and flags, see [CLI Usage](docs/compiler/cli.md).
+```bat
+binary\hello.exe        :: Windows
+```
 
-## Getting Started
+You should see:
 
-For a step-by-step introduction, see [Getting Started](docs/getting-started.md).
+```bash
+Hello, world!
+```
 
-## Documentation Roadmap
+### Commands
 
-The documentation is organised to guide compiler development, especially the language semantics:
+| Command | What it does |
+| --- | --- |
+| `xec init` | Create a new project in the current directory |
+| `xec check` | Parse and check the project for errors without producing an executable |
+| `xec build` | Check the project and compile it to an executable |
+| `xec help` | List the available commands |
 
-- [Language overview](docs/language/overview.md): goals, philosophy, and the mental model of the language.
-- [Language reference](docs/language/): lexical structure, types, variables, expressions, statements, functions, methods, operators, modules, and diagnostics.
-- [Compiler documentation](docs/compiler/): architecture, parsing, semantic analysis, type system, and code generation.
-
-These pages are intentionally written as a starting point that can evolve into the definitive design and implementation reference for the compiler.
-
+For every command and flag, see [CLI usage](docs/compiler/cli.md).
 
 ## Authors
 

@@ -1,68 +1,68 @@
-// ============================================================
-// runtime.xe — Builtin declarations
-//
-// This file is loaded unconditionally by the compiler before
-// any user code is parsed. It is NOT a module: there is no
-// `module` line, and nothing needs to `import` it. The names
-// declared here are reserved — user code cannot define a free
-// function or type with the same name and signature.
-//
-// Every function below is a thin binding to a symbol exported
-// by the Xenon C runtime (xenon_rt.h / xenon_rt.c). The
-// compiler is expected to link `xenon_rt` into every produced
-// binary.
-// ============================================================
+// Builtin declarations loaded by the Xenon environment.
 
-// ------------------------------------------------------------
-// Panic / assert / exit
-// ------------------------------------------------------------
+// Panics to stderr and terminates with a non-zero status; there is no unwinding.
+$[link_name("xenon_panic"), noreturn]
+pub func panic(str :: message);
 
-/*
-    Abort the program with a message printed to stderr, then exit with status 101. Never returns.
-   
-    The `noreturn` attribute tells the type checker that control
-    flow does not continue past a call to `panic`, so patterns
-    like the following type-check without a trailing `return`:
-   
-        if b == 0 {
-            panic("division by zero");
-        }
-        return a / b;
-*/
-#[extern("C"), link_name("xenon_panic"), noreturn]
-pub func panic(message: str);
+// Panics when condition is false.
+$[link_name("xenon_assert")]
+pub func assert(bool :: condition, str :: message);
 
-/*
-    If `condition` is false, calls `panic(message)`. Otherwise
-    returns normally. Intended for internal invariants and
-    debugging; for user-facing error handling, prefer explicit
-    checks once `Result`/`Option` are available.
-*/
-#[extern("C"), link_name("xenon_assert")]
-pub func assert(condition: bool, message: str);
+// Terminates the process with the supplied status.
+$[link_name("xenon_exit"), noreturn]
+pub func exit(i32 :: code);
 
-/*
-    Terminate the process with the given exit code. Never returns.
-   
-        exit(0);   // success
-        exit(1);   // generic failure
-   
-    Note that returning normally from `main` is equivalent to
-    `exit(0)`; use `exit` only when you need a non-zero status or
-    want to terminate early.
-*/
-#[extern("C"), link_name("xenon_exit"), noreturn]
-pub func exit(code: i32);
+// Writes the string followed by a single LF newline.
+$[link_name("xenon_println")]
+pub func println(str :: message);
 
-// ------------------------------------------------------------
-// Output
-// ------------------------------------------------------------
+// Fortran MOD and MODULO semantics, supplied by the Xenon C runtime.
+$[link_name("xenon_mod_i8")]
+pub func mod(i8 :: a, i8 :: p) -> i8;
+$[link_name("xenon_mod_i16")]
+pub func mod(i16 :: a, i16 :: p) -> i16;
+$[link_name("xenon_mod_i32")]
+pub func mod(i32 :: a, i32 :: p) -> i32;
+$[link_name("xenon_mod_i64")]
+pub func mod(i64 :: a, i64 :: p) -> i64;
+$[link_name("xenon_mod_isize")]
+pub func mod(isize :: a, isize :: p) -> isize;
+$[link_name("xenon_mod_u8")]
+pub func mod(u8 :: a, u8 :: p) -> u8;
+$[link_name("xenon_mod_u16")]
+pub func mod(u16 :: a, u16 :: p) -> u16;
+$[link_name("xenon_mod_u32")]
+pub func mod(u32 :: a, u32 :: p) -> u32;
+$[link_name("xenon_mod_u64")]
+pub func mod(u64 :: a, u64 :: p) -> u64;
+$[link_name("xenon_mod_usize")]
+pub func mod(usize :: a, usize :: p) -> usize;
+$[link_name("xenon_mod_f32")]
+pub func mod(f32 :: a, f32 :: p) -> f32;
+$[link_name("xenon_mod_f64")]
+pub func mod(f64 :: a, f64 :: p) -> f64;
 
-/*
-    Print a string followed by a newline to stdout.
-   
-    The newline is always `\n` (LF), regardless of platform. If
-    you need platform-native line endings, append them yourself.
-*/
-#[extern("C"), link_name("xenon_println")]
-pub func println(s: str);
+$[link_name("xenon_modulo_i8")]
+pub func modulo(i8 :: a, i8 :: p) -> i8;
+$[link_name("xenon_modulo_i16")]
+pub func modulo(i16 :: a, i16 :: p) -> i16;
+$[link_name("xenon_modulo_i32")]
+pub func modulo(i32 :: a, i32 :: p) -> i32;
+$[link_name("xenon_modulo_i64")]
+pub func modulo(i64 :: a, i64 :: p) -> i64;
+$[link_name("xenon_modulo_isize")]
+pub func modulo(isize :: a, isize :: p) -> isize;
+$[link_name("xenon_modulo_u8")]
+pub func modulo(u8 :: a, u8 :: p) -> u8;
+$[link_name("xenon_modulo_u16")]
+pub func modulo(u16 :: a, u16 :: p) -> u16;
+$[link_name("xenon_modulo_u32")]
+pub func modulo(u32 :: a, u32 :: p) -> u32;
+$[link_name("xenon_modulo_u64")]
+pub func modulo(u64 :: a, u64 :: p) -> u64;
+$[link_name("xenon_modulo_usize")]
+pub func modulo(usize :: a, usize :: p) -> usize;
+$[link_name("xenon_modulo_f32")]
+pub func modulo(f32 :: a, f32 :: p) -> f32;
+$[link_name("xenon_modulo_f64")]
+pub func modulo(f64 :: a, f64 :: p) -> f64;

@@ -10,10 +10,10 @@
 
      Trailing commas: EVERY comma-separated list in this grammar allows one
      trailing comma (parameters, call arguments, attribute lists and their
-     arguments, struct and array literals, function-type parameters).
+     arguments, struct literals, function-type parameters).
 
    Status tags used in comments
-     [DECIDED]      agreed in design discussion
+          agreed in design discussion
      [FROM SAMPLE]  inferred from the 0.1.3 sample file only
      [PROVISIONAL]  not designed yet, placeholder so the grammar is complete
      [OPEN]         a decision is needed before this can be final
@@ -28,14 +28,14 @@ letter      = "A".."Z" | "a".."z" | "_" ;
 digit       = "0".."9" ;
 ident       = letter { letter | digit } ;          (* minus reserved words and leading "_digit" *)
 
-(* [DECIDED] A lone "_" is the wildcard token, NOT an identifier. "_x" and
+(* A lone "_" is the wildcard token, NOT an identifier. "_x" and
    "__" are ordinary identifiers. Although "_digit" matches the character
    shape of ident above, the lexer reserves that leading shape as a numeric
    lexical error; it is not an identifier or a numeric literal. *)
 wildcard    = "_" ;
 
 (* Sigiled tokens. The sigil must be ADJACENT to the identifier: no whitespace.
-   [DECIDED] *)
+   *)
 pct_ident   = "%" ident ;    (* "%Particle", "%x"                           *)
 ct_ident    = "$" ident ;    (* "$PI", "$ref", "$cast" *)
 
@@ -44,17 +44,17 @@ ct_ident    = "$" ident ;    (* "$PI", "$ref", "$cast" *)
      - at the start of a type or primary, or directly after "."  ->  a type name
          (%Vector2 { ... }    geometry.%Vector2    %Vector2.zero)
      - directly after a completed postfix expression (a name, ")", "]", a
-       literal, the "}" of a struct or array literal, or an earlier field)
-       ->  a field access   (a%position%x    make()%x)
+         literal, the "}" of a struct literal, or an earlier field ->
+         a field access   (a%position%x    make()%x)
      "." is never followed by a field access, so the two cases never overlap.
    This works because "%" is never an infix operator: remainder is the
-   ordinary function mod(a, b), like sqrt. [DECIDED] *)
+   ordinary function mod(a, b), like sqrt. *)
 
 (* Comments *)
 (* A line comment is skipped by the lexer. It must NOT start with "//!". *)
-line_comment = "//" { any_char_except_newline } ;   (* [FROM SAMPLE] *)
+line_comment = "//" { any_char_except_newline } ;
 
-(* [DECIDED] A doc comment is a TOKEN (not skipped). One token per line, from
+(* A doc comment is a TOKEN (not skipped). One token per line, from
    "//!" up to but not including the newline. The parser attaches runs of
    consecutive doc comments to the declaration that follows them. "///" is an
    ordinary line comment. *)
@@ -62,7 +62,7 @@ doc_comment  = "//!" { any_char_except_newline } ;
 
 (* Block comments: [OPEN] *)
 
-(* [DECIDED] "$[" is ONE token, the start of an attribute list. It is the only
+(* "$[" is ONE token, the start of an attribute list. It is the only
    case where "$" is not followed by an identifier and is still valid. The
    closing "]" is the ordinary "]" token. *)
 attr_open    = "$[" ;
@@ -75,19 +75,19 @@ keyword     = "module" | "import" | "type" | "impl" | "func" | "let" | "static" 
 
 (* Reserved compile-time words *)
 ct_keyword  = "$if" | "$else" ;
-(* [DECIDED] These two are keyword TOKENS (CtIf, CtElse), not ct_ident. A
+(* These two are keyword TOKENS (CtIf, CtElse), not ct_ident. A
    ct_ident is "$" ident minus these two, so "$if" and "$else" can never be a
    name, a declaration name, or a call target. A "$else" with no "$if" is a
    syntax error. *)
 
-(* Builtin type names are reserved words too. [DECIDED] *)
+(* Builtin type names are reserved words too. *)
 builtin_type = "str" | "bool" | "rune" | "char"
              | "u8" | "u16" | "u32" | "u64" | "usize"
              | "i8" | "i16" | "i32" | "i64" | "isize"
              | "f32" | "f64" ;
 
 (* Numeric literals *)
-(* [DECIDED] "_" is a digit separator and may appear only BETWEEN two digits:
+(* "_" is a digit separator and may appear only BETWEEN two digits:
    no leading, trailing or doubled underscores (1_000 yes; 1__0, 1_, 0x_f no). *)
 dec_digits  = digit { [ "_" ] digit } ;
 hex_digit   = digit | "a".."f" | "A".."F" ;
@@ -99,7 +99,7 @@ int_suffix   = "u8" | "u16" | "u32" | "u64" | "usize"
              | "i8" | "i16" | "i32" | "i64" | "isize" ;
 float_suffix = "f32" | "f64" ;
 
-(* [DECIDED] Base prefixes are lowercase only: 0x 0b 0o. "0X", "0B" and "0O" are
+(* Base prefixes are lowercase only: 0x 0b 0o. "0X", "0B" and "0O" are
    lexical errors. Hex digits and the exponent letter accept either case. *)
 int_lit     = ( dec_digits | "0x" hex_digits | "0b" bin_digits | "0o" oct_digits )
               [ int_suffix ] ;
@@ -118,7 +118,7 @@ float_lit   = ( dec_digits "." dec_digits [ exponent ] | dec_digits exponent )
    "-literal" as a single literal for range checking. *)
 
 (* Text literals *)
-(* Character classes. [DECIDED] *)
+(* Character classes. *)
 any_char    = (* any Unicode scalar value except a newline *) ;
 str_char    = any_char - ( '"' | "\" ) ;
 rune_char   = any_char - ( "'" | "\" ) ;
@@ -135,7 +135,7 @@ escape      = "\" ( "n" | "r" | "t" | "0" | "\" | "'" | '"'
                   | "x" hex_digit hex_digit
                   | "u{" hex_digit [ hex_digit [ hex_digit [ hex_digit
                     [ hex_digit [ hex_digit ] ] ] ] ] "}" ) ;
-(* [DECIDED] Strings and runes accept the SAME escapes. "\xHH" takes exactly two
+(* Strings and runes accept the SAME escapes. "\xHH" takes exactly two
    hex digits. "\u{...}" takes 1 to 6 hex digits. No underscores inside an
    escape. *)
 literal     = int_lit | float_lit | str_lit | rune_lit
@@ -148,7 +148,7 @@ literal     = int_lit | float_lit | str_lit | rune_lit
 
 (* "." is the namespace/module separator. [DECIDED]
    "::" is reserved for declarations. [DECIDED]
-   "%"  is field access and the type sigil. [DECIDED] *)
+   "%"  is field access and the type sigil. *)
 
 module_path = ident { "." ident } ;
 
@@ -157,7 +157,7 @@ type_path   = { ident "." } pct_ident ;
 
 (* A value/function name, optionally qualified:  sqrt   math.sin   math.$PI
 
-   [DECIDED] Static members. A name may go THROUGH A TYPE to reach a static
+   Static members. A name may go THROUGH A TYPE to reach a static
    member (an associated function or constant of that type):
        %Vector2.zero      geometry.%Vector2.zero      %Vector2.$ORIGIN
    "." means "look inside this module or type"; "%" means "inside this value".
@@ -184,10 +184,10 @@ type        = ref_type | ptr_type | array_type | func_type | named_type ;
 (* The only aggregate type besides user types. [DECIDED]
    N is a compile-time constant expression:  [3]f64   [$N]%Vector2
    No tuples and no slices. "str" is the read-only string view and is just a
-   builtin type. *)
+   builtin type. Array literals are defined under expressions. *)
 array_type  = "[" expr "]" type ;
 
-(* &T  &mut T  *T  *mut T are four distinct types. [DECIDED] *)
+(* &T  &mut T  *T  *mut T are four distinct types. *)
 ref_type    = "&" [ "mut" ] type ;
 ptr_type    = "*" [ "mut" ] type ;
 
@@ -228,7 +228,7 @@ decl_name   = ident | ct_ident | wildcard ;
      - "const mut" is an error
      - "auto" requires an initializer                                        *)
 
-(* A struct field uses the same type :: name shape. [FROM SAMPLE] *)
+(* A struct field uses the same type :: name shape. *)
 field_decl  = leading [ "pub" ] type "::" ident ";" ;
 
 
@@ -236,7 +236,7 @@ field_decl  = leading [ "pub" ] type "::" ident ";" ;
    5. ITEMS
    ---------------------------------------------------------------------- *)
 
-(* [DECIDED] "module" is optional. A file without it belongs to the implicit
+(* "module" is optional. A file without it belongs to the implicit
    <root> module (not a writable name). Several files may contribute to one
    module. The program entry point is always the function main in module main
    (main.main). *)
@@ -250,7 +250,7 @@ source_file = [ module_decl ] { import_decl } { item } ;
 
 module_decl = { doc_comment } "module" module_path ";" ;
 
-(* [DECIDED] Which source files belong to the project is declared in
+(* Which source files belong to the project is declared in
    xenon.toml, not in source. Imports only name modules:
        import math;        then:   math.sin(x)                            *)
 import_decl  = { doc_comment } "import" module_path ";" ;
@@ -261,7 +261,7 @@ item        = decl_item | ct_if_item ;
    declaration, so it takes no doc comments or attributes. *)
 decl_item   = leading ( type_decl | impl_decl | func_decl | var_decl ) ;
 
-(* [DECIDED] Doc comments and attribute lists may appear before items, struct
+(* Doc comments and attribute lists may appear before items, struct
    fields and methods, in any order and any number. Not allowed (for now) on
    "module" or "import" (attributes), "$if" blocks, parameters or statements. *)
 leading     = { doc_comment | attribute_list } ;
@@ -280,18 +280,18 @@ impl_decl   = "impl" type_path "{" { method_decl | ct_if_member } "}" ;
 (* A function with ";" instead of a body is a declaration only
    (builtin / extern), e.g.   func sqrt(f64 :: x) -> f64;
    Overloading: signature = name + parameter types (+ owner + receiver form).
-   The return type is not part of it.  [DECIDED] *)
+   The return type is not part of it.  *)
 func_decl   = [ "pub" ] "func" ident "(" [ param_list ] ")" [ "->" type ]
               ( block | ";" ) ;
 
 method_decl = leading [ "pub" ] "func" ident "(" [ self_param [ "," param_list ] | param_list ] ")"
               [ "->" type ] ( block | ";" ) ;
 
-self_param  = ( "&" [ "mut" ] | [ "mut" ] ) "self" ;                   (* [FROM SAMPLE] *)
+self_param  = ( "&" [ "mut" ] | [ "mut" ] ) "self" ;
 
 param_list  = param { "," param } [ "," ] ;
 
-(* [DECIDED] Same "type :: name" shape as fields and declarations:
+(* Same "type :: name" shape as fields and declarations:
        &%Particle :: a
    Every declaration has a type, even if that type is just "auto". This is
    the reason for type-first order: with "name :: type", "auto" would not be
@@ -308,7 +308,7 @@ ct_if_item  = "$if" expr "{" { item } "}"
               { "$else" "$if" expr "{" { item } "}" }
               [ "$else" "{" { item } "}" ] ;
 
-(* [DECIDED] "$if" is also allowed inside struct bodies and impl blocks.
+(* "$if" is also allowed inside struct bodies and impl blocks.
    The condition must be evaluable at compile time (semantic check). *)
 ct_if_field  = "$if" expr "{" { field_decl | ct_if_field } "}"
                { "$else" "$if" expr "{" { field_decl | ct_if_field } "}" }
@@ -341,32 +341,32 @@ stmt        = var_decl
 
 expr_stmt   = expr ";" ;
 
-assign_stmt = postfix_expr assign_op expr ";" ;
+assign_stmt = place assign_op expr ";" ;
 assign_op   = "=" | "+=" | "-=" | "*=" | "/=" | "**="
             | "&=" | "|=" | "^=" | "<<=" | ">>=" ;
 (* No "%=": remainder is the functions mod and modulo. *)
 
-(* [PROPOSED] Increment and decrement are STATEMENTS, postfix only:
-       i++;    count--;
+(* Increment and decrement are STATEMENTS, with prefix and postfix forms:
+       ++i;    count--;
+       i++;    --count;
    They are not expressions, so there is no  a[i++] = i  evaluation-order
-   trap, and no prefix form. Lexing note: "--" is a token, so "a--b" is a
-   syntax error; write "a - -b". *)
-incdec_stmt = postfix_expr ( "++" | "--" ) ";" ;
+   trap. Lexing note: "++" and "--" are tokens, so "a--b" is a syntax error;
+   write "a - -b". *)
+incdec_stmt = ( ( "++" | "--" ) place
+              | place ( "++" | "--" ) ) ";" ;
 
 return_stmt = "return" [ expr ] ";" ;
-(* No tail-expression blocks: every value is returned explicitly. [FROM SAMPLE]
-   Confirm this is intended. *)
 
 (* Compile-time conditional at statement level. Branches contain statements. *)
 ct_if_stmt  = "$if" expr block
               { "$else" "$if" expr block }
               [ "$else" block ] ;
 
-(* Runtime control flow [PROVISIONAL]: none of this appears in the sample. *)
+(* Runtime control flow. *)
 if_stmt     = "if" expr block { "else" "if" expr block } [ "else" block ] ;
 while_stmt  = "while" expr block ;
 
-(* [DECIDED] Loops. There is no "loop" keyword.
+(* Loops. There is no "loop" keyword.
    Both forms start with "do". The next token decides which one it is:
      "{"                      -> do-while
      a type or "auto"         -> count-controlled loop
@@ -389,8 +389,8 @@ do_while_stmt = "do" block "while" expr ";" ;
 do_stmt     = "do" ( type | "auto" ) "::" decl_name "in" expr block ;
 
 (* In the condition of if/while/$if, and in the expression after "in" of a do
-   loop, a struct literal must be wrapped in parentheses, otherwise "{" is
-   ambiguous between literal and block. *)
+   loop, a braced struct or typed array literal must be wrapped in parentheses,
+   otherwise "{" is ambiguous between literal and block. *)
 
 
 (* ----------------------------------------------------------------------
@@ -416,7 +416,7 @@ do_stmt     = "do" ( type | "auto" ) "::" decl_name "in" expr block ;
 
 expr        = cond_expr ;
 
-(* [PROPOSED] C-style conditional. Lazy: only the selected branch is
+(* [DECIDED] C-style conditional. Lazy: only the selected branch is
    evaluated, so  d != 0 ? n / d : 0  never divides by zero.
    Right-associative, lowest precedence. *)
 cond_expr   = or_expr [ "?" expr ":" cond_expr ] ;
@@ -430,12 +430,14 @@ bitand_expr = shift_expr { "&" shift_expr } ;
 shift_expr  = add_expr { ( "<<" | ">>" ) add_expr } ;
 add_expr    = mul_expr { ( "+" | "-" ) mul_expr } ;
 mul_expr    = unary_expr { ( "*" | "/" ) unary_expr } ;
-unary_expr  = ( "-" | "!" | "~" ) unary_expr | pow_expr ;
+unary_expr  = ( "-" | "!" | "~" | "*" ) unary_expr | pow_expr ;
 pow_expr    = postfix_expr [ "**" unary_expr ] ;
 
-(* There is no unary "&" or "*" in expressions: references and pointers are
-   made with $ref(x), $ref(mut x) and $ptr(x), ordinary calls whose callee
-   is a ct_ident.  [DECIDED] *)
+(* Unary "*" dereferences a raw pointer and is permitted only in unsafe code.
+   "**p" is two nested dereferences: in prefix position the lexer token "**"
+   is split into two unary "*" operators. After a completed postfix expression,
+   "**" is exponentiation. References and pointers are made with $ref(x),
+   $ref(mut x) and $ptr(x), ordinary calls whose callee is a ct_ident. *)
 
 postfix_expr = primary { call_suffix | field_suffix | index_suffix } ;
 call_suffix  = "(" [ expr { "," expr } [ "," ] ] ")" ;
@@ -447,25 +449,29 @@ index_suffix = "[" expr "]" ;
 
 primary     = literal
             | "self"
-            | struct_lit
             | array_lit
+            | struct_lit
             | intrinsic_expr
             | name_ref
             | "(" expr ")" ;
 
+(* Untyped literals infer their size from the number of elements and their
+   element type from context or the elements. The typed form spells out the
+   complete array type. Both forms require at least one element; the typed
+   form's element count must equal its array length (semantic check).
+   The "{...}" after array_type distinguishes a typed literal from a [..]
+   untyped literal or an index expression. *)
+array_lit   = "[" expr { "," expr } [ "," ] "]"
+            | array_type "{" expr { "," expr } [ "," ] "}" ;
+
 struct_lit  = type_path "{" [ field_init { "," field_init } [ "," ] ] "}" ;
-field_init  = ident ":" expr ;                   (* [FROM SAMPLE] value syntax *)
+field_init  = ident ":" expr ;
 
 (* Note: declarations use "::" (type :: name) and struct-literal fields use
    ":" (name: value). They are different on purpose: one declares, one
    assigns. *)
 
-(* [PROVISIONAL] array literal, mirroring struct literals:
-       [3]f64 { 1.0, 2.0, 3.0 }
-   Arrays are fixed-length until generics and slices arrive (1.2.x). *)
-array_lit   = array_type "{" [ expr { "," expr } [ "," ] ] "}" ;
-
-(* [DECIDED] Intrinsics whose arguments are not all ordinary expressions get
+(* Intrinsics whose arguments are not all ordinary expressions get
    dedicated productions. The parser recognizes them by the exact text of a
    ct_ident token, so no type-vs-expression guessing is needed.
        $sizeof(%Particle)    $cast(f64, n)    $ref(electron)
@@ -473,11 +479,14 @@ array_lit   = array_type "{" [ expr { "," expr } [ "," ] ] "}" ;
    reported by name resolution, not by the parser. *)
 intrinsic_expr
             = ( "$sizeof" | "$alignof" ) "(" type ")"
+            | ( "$min" | "$max" | "$tiny" | "$epsilon" ) "(" type ")"
             | ( "$cast" | "$bitcast" | "$saturate" | "$truncate" )
               "(" type "," expr ")"
             | ( "$ref" | "$ptr" ) "(" [ "mut" ] place ")" ;
+(* $min and $max cover integer and floating-point types; $tiny and $epsilon
+   cover f32 and f64. Each form is a constant expression. *)
 
-(* [DECIDED] Mutability of a $ref / $ptr is written with "mut" before the
+(* Mutability of a $ref / $ptr is written with "mut" before the
    place:
        $ref(x)    $ref(mut x)    $ptr(mut buffer)
    "mut" is a keyword, not an expression, so these two intrinsics cannot be
@@ -487,7 +496,9 @@ intrinsic_expr
 
    Every other "$name(...)", including $println, is an ordinary call. *)
 
-place       = postfix_expr ;   (* semantic check: must denote a storage location *)
+place       = postfix_expr | "*" place ;
+(* A place must denote a storage location. A dereference is syntactically a
+   place; whether its pointer is valid and mutable is a semantic check. *)
 
 
 (* ======================================================================
@@ -510,7 +521,17 @@ place       = postfix_expr ;   (* semantic check: must denote a storage location
        (intrinsic_expr). Call arguments are always expressions.
      - "import module_path;", with the file list in xenon.toml.
      - Arrays are [N]T. No tuples, no slices (as of v0.1.3). Generics and
-       slices come in 1.2.x.
+       slices come in 1.2.x. Both typed and untyped array literals are
+       supported; see array_lit.
+     - C-style ternary expressions are lazy and right-associative, with the
+       lowest expression precedence.
+     - Struct literals use named fields only.
+     - Unary "*" dereferences a raw pointer in unsafe code; prefix "**" is two
+       dereferences, while infix "**" is exponentiation.
+     - "++" / "--" are prefix and postfix statements only, not expressions.
+     - "_" is accepted only in binding positions: the do-loop variable, a
+       declaration name, or a parameter name. It is not an assignment target
+       or an expression.
      - "$if" is allowed in struct bodies and impl blocks.
      - "module" is optional (implicit <root> module). Several files may
        contribute to one module. The entry point is always main.main.
@@ -518,24 +539,12 @@ place       = postfix_expr ;   (* semantic check: must denote a storage location
        count-controlled "do type :: i in range(...)". No "loop" keyword.
      - Doc comments ("//!") are tokens and bind to items, fields, methods,
        "module" and "import". Attribute lists "$[ ... ]" bind to items,
-       fields and methods only.
-
-   PROPOSED (your call)
-     - "++" / "--" as postfix STATEMENTS only (not expressions).
-     - C-style ternary  c ? a : b  (lazy, right-associative, lowest
-       precedence).
+       fields and methods only. Neither docs nor attributes attach to "$if"
+       blocks, parameters or statements.
 
    STILL OPEN (syntax only)
 
-   OPEN-A  "_" is accepted only in binding positions: the do-loop variable,
-           a declaration name, a parameter name. It is not accepted as an
-           assignment target (_ = f();) or in expressions. Add if wanted.
-
-   OPEN-B  Doc comments and attributes on "$if" blocks, parameters and
-           statements are not allowed yet. Add when a use appears.
-
    DEFERRED to semantic analysis (not needed for lexing or parsing)
-     - mod / modulo sign convention
      - rune variable -> char conversion
      - implicit numeric conversions, and what $truncate means
      - float -> int behavior for NaN, infinity and out-of-range values

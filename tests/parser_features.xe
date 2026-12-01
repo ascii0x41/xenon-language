@@ -1,5 +1,9 @@
 module main;
 
+//! Compile-time limit used by this module.
+$[used_by_tests]
+const i64 :: $LIMIT = $max(i64) / 2;
+
 $[inline]
 func features() {
     let i32 :: x = -x ** 2;
@@ -7,11 +11,27 @@ func features() {
     let i32 :: z = -5;
     let i32 :: a = -(5);
     let i32 :: c = a ? b : c ? d : e;
+    let [3]i32 :: typed_array = [3]i32 { 1, 2, 3 };
+    let [3]i32 :: untyped_array = [1, 2, 3,];
+    let auto :: inferred_array = [1, 2, 3];
+    let auto :: conditional_array = c ? [2]i32 { 1, 2 } : [2]i32 { 3, 4 };
     let **i32 :: p;
     let &&i32 :: r;
-    let [3]f64 :: v = [3]f64 { 1.0, 2.0, 3.0 };
+    let mut [3]f64 :: v;
+    let auto :: low = $min(i64);
+    let auto :: high = $max(f64);
+    let auto :: tiny = $tiny(f32);
+    let auto :: epsilon = $epsilon(f64);
     $ref(mut x);
     $cast(f64, n);
+    *p;
+    **p;
+    *p = x;
+    $ref(*p);
+    ++x;
+    x--;
+    --*p;
+    (*p)++;
     do { } while c;
     do auto :: _ in range(0, n) { }
     if (%T { x: 1 }) { }

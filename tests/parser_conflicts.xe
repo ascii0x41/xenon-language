@@ -49,9 +49,6 @@ func paths_and_lists(i32 :: a, i32 :: b) {
 
     let auto :: struct_without_trailing_comma = %Vector2 { x: 1.0, y: 2.0 };
     let auto :: struct_with_trailing_comma = %Vector2 { x: 1.0, y: 2.0, };
-    let [2]f64 :: array_without_trailing_comma = [2]f64 { 1.0, 2.0 };
-    let [2]f64 :: array_with_trailing_comma = [2]f64 { 1.0, 2.0, };
-
     use(a, b);
     use(a, b,);
     a%b%c;

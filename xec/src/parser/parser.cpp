@@ -58,8 +58,11 @@ bool is_place(const ast::ExpressionPtr& expr) {
         case ast::Kind::NameRef:
         case ast::Kind::FieldExpr:
         case ast::Kind::IndexExpr:
-        case ast::Kind::ParenExpr:
             return true;
+        case ast::Kind::ParenExpr:
+            return is_place(static_cast<const ast::ParenExpr&>(*expr).expression);
+        case ast::Kind::UnaryExpr:
+            return static_cast<const ast::UnaryExpr&>(*expr).op == ast::UnaryOp::Dereference;
         default:
             return false;
     }
@@ -578,19 +581,40 @@ result::Result<ast::ExpressionPtr> Parser::parse_mul() {
 }
 
 result::Result<ast::ExpressionPtr> Parser::parse_unary() {
-    source::Span start = peek().span;
-    if (check(lexer::TokenKind::Minus) || check(lexer::TokenKind::Bang) || check(lexer::TokenKind::Tilde)) {
-        ast::UnaryOp op = check(lexer::TokenKind::Minus) ? ast::UnaryOp::Negate :
-                          check(lexer::TokenKind::Bang) ? ast::UnaryOp::LogicalNot : ast::UnaryOp::BitwiseNot;
-        advance();
-        auto operand = parse_unary();
-        if (!operand) return operand.error();
-        if (op == ast::UnaryOp::Negate && operand.value()->kind == ast::Kind::IntLit) {
-            return ast::ExpressionPtr(ast::make_UnaryExpr(span_from(start, operand.value()->span), op, std::move(operand.value())));
+    if (depth_ >= MAX_DEPTH)
+        return diagnostics::Diagnostic{diagnostics::Severity::error, "maximum parser nesting depth exceeded", peek().span};
+    ++depth_;
+    auto result = [&]() -> result::Result<ast::ExpressionPtr> {
+        source::Span start = peek().span;
+        if (check(lexer::TokenKind::Minus) || check(lexer::TokenKind::Bang) || check(lexer::TokenKind::Tilde)) {
+            ast::UnaryOp op = check(lexer::TokenKind::Minus) ? ast::UnaryOp::Negate :
+                              check(lexer::TokenKind::Bang) ? ast::UnaryOp::LogicalNot : ast::UnaryOp::BitwiseNot;
+            advance();
+            auto operand = parse_unary();
+            if (!operand) return operand.error();
+            return ast::ExpressionPtr(ast::make_UnaryExpr(span_from(start, operand.value()->span), op,
+                                                          std::move(operand.value())));
         }
-        return ast::ExpressionPtr(ast::make_UnaryExpr(span_from(start, operand.value()->span), op, std::move(operand.value())));
-    }
-    return parse_power();
+        if (check(lexer::TokenKind::Star)) {
+            advance();
+            auto operand = parse_unary();
+            if (!operand) return operand.error();
+            return ast::ExpressionPtr(ast::make_UnaryExpr(span_from(start, operand.value()->span),
+                                        ast::UnaryOp::Dereference, std::move(operand.value())));
+        }
+        if (check(lexer::TokenKind::DoubleStar)) {
+            advance();
+            auto operand = parse_unary();
+            if (!operand) return operand.error();
+            ast::ExpressionPtr inner = ast::make_UnaryExpr(span_from(start, operand.value()->span),
+                                        ast::UnaryOp::Dereference, std::move(operand.value()));
+            return ast::ExpressionPtr(ast::make_UnaryExpr(span_from(start, inner->span),
+                                        ast::UnaryOp::Dereference, std::move(inner)));
+        }
+        return parse_power();
+    }();
+    --depth_;
+    return result;
 }
 
 result::Result<ast::ExpressionPtr> Parser::parse_power() {
@@ -682,6 +706,8 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
             if (text(token) == "$sizeof" || text(token) == "$alignof" ||
                 text(token) == "$cast" || text(token) == "$bitcast" ||
                 text(token) == "$saturate" || text(token) == "$truncate" ||
+                text(token) == "$min" || text(token) == "$max" ||
+                text(token) == "$tiny" || text(token) == "$epsilon" ||
                 text(token) == "$ref" || text(token) == "$ptr") {
                 auto intrinsic = parse_intrinsic_expr();
                 if (!intrinsic) { --depth_; return intrinsic.error(); }
@@ -716,32 +742,6 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
             }
             break;
         }
-        case lexer::TokenKind::LBracket: {
-            auto size = parse_type();
-            if (!size) return size.error();
-            if (!no_struct_literal_ && check(lexer::TokenKind::LBrace)) {
-                advance();
-                std::vector<ast::ExpressionPtr> elements;
-                if (!check(lexer::TokenKind::RBrace)) {
-                    while (true) {
-                        auto element = parse_expression();
-                        if (!element) { --depth_; return element.error(); }
-                        elements.push_back(std::move(element.value()));
-                        if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RBrace)) break;
-                    }
-                }
-                auto close = expect(lexer::TokenKind::RBrace, "expected '}' to close array literal");
-                if (!close) { --depth_; return close.error(); }
-                expr = ast::ExpressionPtr(ast::make_ArrayLit(span_from(token.span, close.value().span),
-                                          std::move(size.value()), std::move(elements)));
-            } else {
-                if (no_struct_literal_ && check(lexer::TokenKind::LBrace))
-                    return diagnostics::Diagnostic{diagnostics::Severity::error,
-                        "struct literals here must be parenthesized", token.span};
-                return diagnostics::Diagnostic{diagnostics::Severity::error, "array literal is missing '{'", peek().span};
-            }
-            break;
-        }
         case lexer::TokenKind::LParen: {
             advance();
             bool saved = no_struct_literal_;
@@ -754,6 +754,12 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
             expr = ast::ExpressionPtr(ast::make_ParenExpr(span_from(token.span, close.value().span), std::move(inner.value())));
             break;
         }
+        case lexer::TokenKind::LBracket: {
+            auto literal = parse_array_lit();
+            if (!literal) { --depth_; return literal.error(); }
+            expr = std::move(literal.value());
+            break;
+        }
         default:
             --depth_;
             return diagnostics::Diagnostic{diagnostics::Severity::error,
@@ -761,6 +767,52 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
     }
     --depth_;
     return expr;
+}
+
+result::Result<ast::ExpressionPtr> Parser::parse_array_lit() {
+    const source::Span start = peek().span;
+    const std::size_t start_cursor = cursor_;
+    const std::size_t start_depth = depth_;
+    auto explicit_type = parse_type();
+    if (explicit_type && check(lexer::TokenKind::LBrace)) {
+        if (no_struct_literal_)
+            return diagnostics::Diagnostic{diagnostics::Severity::error,
+                "array literals here must be parenthesized", start};
+        advance();
+        if (check(lexer::TokenKind::RBrace))
+            return diagnostics::Diagnostic{diagnostics::Severity::error,
+                "typed array literals must contain at least one element", peek().span};
+        std::vector<ast::ExpressionPtr> elements;
+        while (true) {
+            auto element = parse_expression();
+            if (!element) return element.error();
+            elements.push_back(std::move(element.value()));
+            if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RBrace)) break;
+        }
+        auto close = expect(lexer::TokenKind::RBrace, "expected '}' to close typed array literal");
+        if (!close) return close.error();
+        return ast::ExpressionPtr(ast::make_ArrayLit(
+            span_from(start, close.value().span), std::move(explicit_type.value()), std::move(elements)));
+    }
+
+    cursor_ = start_cursor;
+    depth_ = start_depth;
+    advance();
+    if (check(lexer::TokenKind::RBracket))
+        return diagnostics::Diagnostic{diagnostics::Severity::error,
+            "untyped array literals must contain at least one element", peek().span};
+
+    std::vector<ast::ExpressionPtr> elements;
+    while (true) {
+        auto element = parse_expression();
+        if (!element) return element.error();
+        elements.push_back(std::move(element.value()));
+        if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RBracket)) break;
+    }
+    auto close = expect(lexer::TokenKind::RBracket, "expected ']' to close array literal");
+    if (!close) return close.error();
+    return ast::ExpressionPtr(ast::make_ArrayLit(
+        span_from(start, close.value().span), nullptr, std::move(elements)));
 }
 
 result::Result<ast::ExpressionPtr> Parser::parse_struct_lit(ast::PathPtr path, source::Span start) {
@@ -799,6 +851,17 @@ result::Result<ast::ExpressionPtr> Parser::parse_intrinsic_expr() {
         if (name == "$sizeof") return ast::ExpressionPtr(ast::make_SizeofExpr(span_from(intrinsic.span, close.value().span), std::move(type.value())));
         return ast::ExpressionPtr(ast::make_AlignofExpr(span_from(intrinsic.span, close.value().span), std::move(type.value())));
     }
+    if (name == "$min" || name == "$max" || name == "$tiny" || name == "$epsilon") {
+        auto type = parse_type();
+        if (!type) return type.error();
+        auto close = expect(lexer::TokenKind::RParen, "expected ')' after numeric-limit type argument");
+        if (!close) return close.error();
+        const ast::NumericLimitKind limit = name == "$min" ? ast::NumericLimitKind::Min :
+            name == "$max" ? ast::NumericLimitKind::Max :
+            name == "$tiny" ? ast::NumericLimitKind::Tiny : ast::NumericLimitKind::Epsilon;
+        return ast::ExpressionPtr(ast::make_NumericLimitExpr(
+            span_from(intrinsic.span, close.value().span), limit, std::move(type.value())));
+    }
     if (name == "$cast" || name == "$bitcast" || name == "$saturate" || name == "$truncate") {
         auto type = parse_type();
         if (!type) return type.error();
@@ -815,7 +878,7 @@ result::Result<ast::ExpressionPtr> Parser::parse_intrinsic_expr() {
                                   std::move(type.value()), std::move(value.value())));
     }
     bool mut = match(lexer::TokenKind::Mut);
-    auto place = parse_postfix();
+    auto place = parse_unary();
     if (!place) return place.error();
     auto close = expect(lexer::TokenKind::RParen, "expected ')' after intrinsic place");
     if (!close) return close.error();
@@ -1053,9 +1116,19 @@ result::Result<ast::StatementPtr> Parser::parse_stmt() {
         if (!block) return block.error();
         return ast::StatementPtr(std::move(block.value()));
     }
-    if (check(lexer::TokenKind::PlusPlus) || check(lexer::TokenKind::MinusMinus))
-        return diagnostics::Diagnostic{diagnostics::Severity::error,
-            "increment/decrement must follow a postfix expression", peek().span};
+    if (check(lexer::TokenKind::PlusPlus) || check(lexer::TokenKind::MinusMinus)) {
+        const bool increment = check(lexer::TokenKind::PlusPlus);
+        advance();
+        auto target = parse_unary();
+        if (!target) return target.error();
+        if (!is_place(target.value()))
+            return diagnostics::Diagnostic{diagnostics::Severity::error, "invalid increment/decrement target", target.value()->span};
+        if (!match(lexer::TokenKind::Semicolon))
+            return diagnostics::Diagnostic{diagnostics::Severity::error, "expected ';' after increment/decrement", peek().span};
+        return ast::StatementPtr(ast::make_IncDecStmt(span_from(start, previous_span()),
+                                    increment ? ast::IncDecKind::Increment : ast::IncDecKind::Decrement,
+                                    std::move(target.value())));
+    }
 
     auto expr = parse_expression();
     if (!expr) return expr.error();
@@ -1519,11 +1592,13 @@ result::Result<ast::ItemPtr> Parser::parse_item(ast::DocComments leading_docs) {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).doc_comments = std::move(docs);
         else if (item->kind == ast::Kind::TypeDecl) static_cast<ast::TypeDecl&>(*item).doc_comments = std::move(docs);
         else if (item->kind == ast::Kind::ImplDecl) static_cast<ast::ImplDecl&>(*item).doc_comments = std::move(docs);
+        else if (item->kind == ast::Kind::VarDecl) static_cast<ast::VarDecl&>(*item).doc_comments = std::move(docs);
     }
     if (!attrs.empty()) {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::TypeDecl) static_cast<ast::TypeDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::ImplDecl) static_cast<ast::ImplDecl&>(*item).attributes = std::move(attrs);
+        else if (item->kind == ast::Kind::VarDecl) static_cast<ast::VarDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::CtIfItem)
             for (const auto& attr : attrs)
                 diagnostics_.error("attributes cannot attach to a $if block", attr->span);
