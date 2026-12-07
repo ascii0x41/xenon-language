@@ -1,0 +1,4 @@
+func main() {
+    $ref(1);
+    $ptr("hello");
+}

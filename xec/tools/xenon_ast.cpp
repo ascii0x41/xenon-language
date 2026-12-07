@@ -68,7 +68,6 @@ namespace {
         CHECK_NODE(make_RefType(span, true, type(span)), RefType);
         CHECK_NODE(make_PtrType(span, false, type(span)), PtrType);
         CHECK_NODE(make_ArrayType(span, expression(span), type(span)), ArrayType);
-        CHECK_NODE(make_FuncType(span), FuncType);
         CHECK_NODE(make_AutoType(span), AutoType);
 
         CHECK_NODE(make_IntLit(span, NumericBase::Hexadecimal, span, std::nullopt, true), IntLit);
@@ -116,7 +115,7 @@ namespace {
         CHECK_NODE(make_FieldDecl(span, false, type(span), span), FieldDecl);
         CHECK_NODE(make_ImplDecl(span, path(span)), ImplDecl);
         CHECK_NODE(make_FuncDecl(span, true, span), FuncDecl);
-        CHECK_NODE(make_Param(span, type(span), decl_name(span), false), Param);
+        CHECK_NODE(make_Param(span, type(span), decl_name(span)), Param);
         CHECK_NODE(make_SelfParam(span, SelfParamKind::RefMut), SelfParam);
         CHECK_NODE(make_CtIfItem(span), CtIfItem);
         CHECK_NODE(make_CtIfField(span), CtIfField);

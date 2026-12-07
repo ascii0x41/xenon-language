@@ -6,7 +6,7 @@
 - Design principles: explicit over implicit; predictable numerics; fail loudly at compile time.
 - Non-goals: source compatibility with other languages, transpilation, a garbage-collected runtime, relaxed floating-point modes.
   - There is no "fast-math" mode, compiler flag or attribute, and there never will be. No build setting may permit reassociation, implicit contraction, flushing of subnormals, or ignoring NaN, infinity or signed zero. The same source gives the same bits on every target, at every optimisation level, in every build mode.
-- Mental model: a program is a set of modules, one `.xe` file per module. Execution begins at a function the selected environment requires (`main.main` for the `xenon` environment).
+- Mental model: a program is a set of modules, one `.xe` file per module. Execution begins at a function the selected environment requires (`main.main` in the `hosted` environment, the only one in v0.1). The target selects the environment (see Compiler Toolchain).
 
 ---
 
@@ -38,9 +38,10 @@
   - `$sizeof(T)` and `$alignof(T)` give the size and alignment in bytes as compile-time `usize` constants.
 
 - [ ] Limits (intrinsics; each is a constant expression of type `T`)
-  - `$min(T)` and `$max(T)` are available for every integer and floating-point type. For integers they are the smallest and largest value. For floats they are the most negative and most positive finite values; `$min(f64)` is `-$max(f64)`, not the smallest positive value (unlike C's `DBL_MIN`).
-  - `$tiny(T)` gives the smallest positive normal value and `$epsilon(T)` the gap above `1.0`; both are available for `f32` and `f64`.
-  - All four forms are constant expressions: `const i64 :: $LIMIT = $max(i64) / 2;`.
+  - `$min(T)`, `$max(T)` for every integer type: the smallest and largest value. `$min(i8)` is `-128`, `$max(u64)` is `0xFFFF_FFFF_FFFF_FFFF`.
+  - `$min(T)`, `$max(T)` for `f32` and `f64`: the most negative and most positive finite values. `$min(f64)` is `-$max(f64)`, not the smallest positive value (unlike C's `DBL_MIN`).
+  - `$tiny(T)`: the smallest positive normal value (`f32`, `f64`).
+  - `$epsilon(T)`: the gap between `1.0` and the next representable value (`f32`, `f64`).
   - These replace associated constants on primitive types, which do not exist: there is no `impl` on primitive types (see Types › `impl`).
 
 - [ ] Implicit conversions (this list is complete)
@@ -56,7 +57,7 @@
 
 - [ ] Integer arithmetic
   - Overflow, including `$min(iN) / -1`, is a program error. Debug builds panic. Release builds wrap (two's complement). A program whose result depends on release-mode wrapping is incorrect; use `$truncate` where wrapping is intended.
-  - Division truncates toward zero. `mod(a, p)` gives a remainder with the sign of the dividend; `modulo(a, p)` gives one with the sign of the divisor (see Runtime).
+  - Division truncates toward zero. `%mod` gives a remainder with the sign of the dividend; `%modulo` gives one with the sign of the divisor (see Expressions).
   - Integer division and remainder by zero panic in every build mode.
 
 - [ ] Explicit conversions
@@ -119,12 +120,12 @@
   - With no expected type, the defaults are `i32`, `f64` and `rune`. `let auto :: x = 1;` gives `x` the type `i32`.
   - Literals take their type from context before any operator is evaluated, so the same expression can mean different things:
 
-    ```xenon
+    ```
     let f64  :: h = 1 / 2;   // both literals become f64: 0.5
     let auto :: k = 1 / 2;   // both literals default to i32: 0
     ```
 
-  - Write float values as float literals. `/` with two unsuffixed integer literals that become a float type produces a warning suggesting `1.0 / 2.0`.
+  - Write float values as float literals. `/`, `%mod` or `%modulo` with two unsuffixed integer literals that become a float type produces a warning suggesting `1.0 / 2.0`.
   - This leniency is for literals only. A variable of integer type never converts to a float implicitly (see Primitives › Implicit conversions).
   - Provisional types never escape: after semantic analysis every expression has a concrete type.
   - The value must be representable in the resolved type, otherwise it is a compile error (`let u8 :: x = 300;`).
@@ -148,25 +149,26 @@
 
 - [ ] Character literals
   - Single quotes containing exactly one Unicode scalar value.
-  - Escapes: `\n \t \r \0 \\ \' \" \xHH \u{…}` (`\xHH` has exactly two hexadecimal digits; `\u{…}` has 1–6).
+  - Escapes: `\n \t \r \0 \\ \' \" \u{…}` (1–6 hexadecimal digits).
   - Type `char` or `rune` from context; `rune` by default. In a `char` context the value must be at most U+007F, so `let char :: c = 'é';` is an error.
   - Errors: `''`, `'ab'`, a surrogate, a value above U+10FFFF, a bare newline.
 
 - [ ] String literals
   - Double quotes, UTF-8, the same escapes as character literals. The result must be valid UTF-8, so `"\u{D800}"` is an error.
+  - Raw strings `r"…"` and `r#"…"#` process no escapes.
   - The type is always `str`.
   - Not a place: `$ref("hello")` is an error.
 
 - [ ] `true`, `false` and `nullptr`.
 
 - [ ] Array literals
-  - Untyped: `[1, 2, 3]`. The element count determines the array length; the element type comes from an expected array type or the elements' resolved types.
-  - Typed: `[3]i32 { 1, 2, 3 }`. The explicit type supplies the length and element type; the number of values must match the length.
-  - Both forms require at least one element and allow a trailing comma. An empty array literal is not supported.
-  - For example, `let [3]i32 :: a = [1, 2, 3];` takes its element type from the declaration, while `let auto :: b = [1, 2, 3];` defaults the unsuffixed elements to `i32`.
+  - List form only: `[a, b, c]`. No typed form, no repeat form, no empty literal (zero-length arrays are invalid).
+  - With an expected type, the element type comes from it and the element count must match: `let [3]f32 :: a = [1.0, 2.0, 3.0];`.
+  - Without one, the elements' provisional types are unified: `[1, 2]` is `[2]i32`, `[1.0, 2.0]` is `[2]f64`, `[1, 2.5]` is `[2]f64`.
 
 - [ ] Struct literals
-  - Named fields only: `%Point { x: 1, y: 2 }`, in any order.
+  - Named: `%Point { x: 1, y: 2 }`, in any order. Positional: `%Point { 1, 2 }`, in declaration order. The two forms cannot be mixed.
+  - There is no shorthand: `%Point { x, y }` is positional.
   - Every field must be initialised exactly once. A missing field is a compile error.
   - Only fields accessible from the current module may be initialised. A type with any private field can therefore only be built in its own module; elsewhere, use a public constructor such as `%Age.init(42)`.
   - `T { … }` is for struct types only: `usize { 42 }` is an error. Write `42usize` or `$cast(usize, x)`.
@@ -185,9 +187,9 @@
   - an element of an array place (`a[i]`)
   - a dereferenced raw pointer (`*p`) or an indexed raw pointer (`p[i]`)
   - a reference, which as a place denotes its referent
-- [ ] Variables and parameters are immutable by default. A parameter is declared `[ "mut" ] type "::" (name | wildcard)`, e.g. `func scale(mut f64 :: x, f64 :: k)`. A `mut` parameter is the callee's own copy: changing it does not affect the caller. A parameter of reference type cannot be `mut`.
+- [ ] Variables and parameters are immutable by default. A parameter is declared `type "::" (name | wildcard)`, e.g. `func scale(f64 :: x, f64 :: k)`. Parameter bindings cannot be declared mutable; use `&mut T` or `*mut T` for mutable access.
 - [ ] A place is **mutable** if:
-  - it is a variable or parameter declared `mut`
+  - it is a variable declared `mut`
   - it is a field or element of a mutable place, or is reached through a `&mut T`
   - it is `*p` or `p[i]` where `p` has type `*mut T` (whether or not `p` itself is mutable)
 - [ ] Literals, temporaries and arithmetic results are not places.
@@ -244,7 +246,7 @@
 - [ ] None of these require `unsafe`; only dereferencing does.
 - [ ] Constants may have pointer types:
 
-  ```xenon
+  ```
   const *mut u32 :: $UART_DATA = $cast(*mut u32, 0x4000_C000);
   ```
 
@@ -265,7 +267,7 @@
   - Both require `unsafe`. A null `p` panics.
   - A plain `*p = v` is also valid, but the compiler may remove, merge or reorder ordinary accesses. Use volatile access for memory-mapped hardware.
 
-  ```xenon
+  ```
   func send(u8 :: byte) {
       unsafe {
           $volatile_write($UART_DATA, byte);
@@ -301,7 +303,7 @@
 
 ### Null
 
-- [ ] Each target defines a null address. A null pointer holds that address, and `$cast(usize, p)` of a null pointer returns it. On x86-64 Linux it is `0`.
+- [ ] Each target defines a null address (`null_address` in its target definition; see Compiler Toolchain › Targets). A null pointer holds that address, and `$cast(usize, p)` of a null pointer returns it. On x86-64 Linux it is `0`.
 - [ ] Memory at the null address cannot be accessed through a pointer: dereferencing a null pointer always panics.
 - [ ] `p == nullptr` and `p != nullptr` are valid for any raw pointer `p`.
 - [ ] `nullptr == nullptr` is a compile error (no pointer context; see `nulltype`).
@@ -326,23 +328,23 @@
   - A call that returns a reference is a place: it denotes the referent.
 - [ ] Evaluation order is left to right: operands, call arguments, and the elements of array and struct literals. In an assignment the left-hand place is evaluated before the right-hand side. `&&`, `||` and the ternary are the only exceptions (see below).
 
-- [ ] Unary operators `- ~ ! *`
-  - `-`: numeric types. `-` on an unsigned type is a compile error.
+- [ ] Unary operators `+ - ~ ! *`
+  - `+` and `-`: numeric types. `-` on an unsigned type is a compile error.
   - `~`: bitwise NOT, integers only.
   - `!`: `bool` only.
   - `*`: raw-pointer dereference, inside `unsafe` only. `*r` on a reference is a type error.
   - `$ref` and `$ptr` are special forms, not operators (see Memory).
 
-- [ ] Arithmetic `+ - * /`
+- [ ] Arithmetic `+ - * /`, `%mod`, `%modulo`
   - Both operands are converted to a common type using the implicit conversions (see Primitives). If there is none, it is a compile error, so mixed signedness and integer/float mixes are errors.
-  - Remainder is provided by the `mod(a, p)` and `modulo(a, p)` runtime functions, matching Fortran's `MOD` and `MODULO`; there is no remainder operator.
-    - `mod(a, p)` is the remainder of truncating division: `a - trunc(a / p) * p`. It has the sign of `a`. `mod(7, -3)` is `1`, `mod(-7, 3)` is `-1`.
-    - `modulo(a, p)` is the remainder of floored division. It has the sign of `p`. `modulo(7, -3)` is `-2`, `modulo(-7, 3)` is `2`.
+  - `%mod` and `%modulo` are defined on integers and floats. They match Fortran's `MOD` and `MODULO`.
+    - `a %mod b` is the remainder of truncating division: `a - (a / b) * b`. It has the sign of `a`. `7 %mod -3` is `1`, `-7 %mod 3` is `-1`.
+    - `a %modulo b` is the remainder of floored division. It has the sign of `b`. `7 %modulo -3` is `-2`, `-7 %modulo 3` is `2`.
     - For unsigned operands the two are identical.
-    - Integers: both panic when `p` is zero, in every build mode. `mod($min(iN), -1)` and `modulo($min(iN), -1)` are `0` and do not overflow.
-    - Floats, `mod`: the result matches C's `fmod`; a zero result has the sign of `a`.
-    - Floats, `modulo`: if `mod(a, p)` is non-zero and its sign differs from `p`'s, the result is `mod(a, p) + p`, rounded; otherwise it is `mod(a, p)`. Because of that rounding, a tiny `a` can produce `p` itself: `modulo(-1.0e-30, 1.0)` is `1.0`.
-    - Floats, special cases: if `p` is zero, `a` is infinite, or either operand is NaN, the result is NaN (no panic). If `p` is infinite and `a` finite, `mod(a, p)` gives `a`; `modulo(a, p)` gives `a` when `a` is zero or has `p`'s sign, and `p` otherwise.
+    - Integers: both panic when `b` is zero, in every build mode. `$min(iN) %mod -1` and `$min(iN) %modulo -1` are `0` and do not overflow.
+    - Floats, `%mod`: `a - trunc(a / b) * b`, computed exactly. The result is always representable, so it is identical on every target (the same as C's `fmod`). A zero result has the sign of `a`.
+    - Floats, `%modulo`: if `a %mod b` is non-zero and its sign differs from `b`'s, the result is `(a %mod b) + b`, rounded; otherwise it is `a %mod b`. Because of that rounding, a tiny `a` can produce `b` itself: `-1.0e-30 %modulo 1.0` is `1.0`.
+    - Floats, special cases: if `b` is zero, `a` is infinite, or either operand is NaN, the result is NaN (no panic). If `b` is infinite and `a` finite, `%mod` gives `a`; `%modulo` gives `a` when `a` is zero or has `b`'s sign, and `b` otherwise.
     - IEEE 754's own `remainder` operation (quotient rounded to nearest) is a third, different operation and is not an operator.
   - Integer overflow, division and division by zero: see Primitives › Integer arithmetic.
   - Arithmetic on pointers: see Memory › Pointer arithmetic.
@@ -374,11 +376,11 @@
 
 - [ ] Logical `&& ||`: `bool` operands. The right operand is evaluated only when needed.
 
-- [ ] Assignment `= += -= *= /= &= |= ^= <<= >>=`
+- [ ] Assignment `= += -= *= /= %mod= %modulo= &= |= ^= <<= >>=`
   - The left side must be a mutable place. The right side must convert implicitly to the left side's type.
   - The result type is `void`, so `a = b = c` and `if a = b` are errors.
   - `a op= b` means `a = a op b`, with the place `a` evaluated once.
-  - `++` and `--` are separate prefix or postfix statements; they are not expressions.
+  - There is no `++` or `--`. Write `+= 1`.
 
 - [ ] Postfix
   - Indexing `a[i]`:
@@ -409,27 +411,23 @@
   | 9 | `&` | left |
   | 10 | `<< >>` | left |
   | 11 | `+ -` | left |
-  | 12 | `* /` | left |
-  | 13 | unary `- ~ ! *` | prefix |
+  | 12 | `* / %mod %modulo` | left |
+  | 13 | unary `+ - ~ ! *` | prefix |
   | 14 | `**` | right |
   | 15 | postfix `[]`, `()`, `%` (member), `.` (associated function) | left |
 
   - Equality and ordering are non-associative: `a < b < c` and `a == b == c` are parse errors.
   - Bitwise operators bind tighter than equality, unlike C: `f & M == E` means `(f & M) == E`.
   - Lexer note: `**` in prefix position is two dereferences (`**p`), and in a type it is a pointer to a pointer (`**T`).
+  - Lexer note: `%mod` and `%modulo` are single tokens, so `mod` and `modulo` are reserved words and cannot be used as field or method names. Otherwise `a%mod` would be ambiguous.
 
 ---
 
 ## Statements
 
-- [ ] Statement kinds include declarations, expression statements, assignments, increment/decrement statements, blocks, `if`, `while`, both `do` loops, `$if`, `return`, `break` and `continue`.
+- [ ] Statement kinds: `let`, `const`, expression statement, assignment, block, `unsafe` block, `if`, `while`, `return`, `break`, `continue`.
 - [ ] There is no `for` in v0.1 (it needs iterators; planned for v0.2).
 - [ ] Blocks and `if` are statements, never values. `let auto :: x = if ...` is an error; use `?:` for a conditional value.
-- [ ] `while condition { ... }` tests the condition before each iteration.
-- [ ] `do { ... } while condition;` executes the body before testing the condition.
-- [ ] Count-controlled loops use `do type :: name in range(...) { ... }`; `type` may be `auto`, and `_` may be used for an unused loop variable. `range(...)` is an ordinary function call.
-- [ ] Compile-time conditionals use `$if condition { ... }`, followed optionally by `$else $if condition { ... }` branches and a final `$else { ... }`. They are allowed at item, statement, struct-body and impl-body level. Their conditions must be compile-time evaluable.
-- [ ] Doc comments and attributes do not attach to `$if` blocks, parameters or statements. Attributes attach only to items, struct fields and methods.
 
 - [ ] Blocks
   - `{ ... }` introduces a scope. A block has no value.
@@ -441,27 +439,12 @@
   - `expr;` evaluates the expression and discards its value.
   - It must be a call (function, method or intrinsic). Any other expression statement, such as `a + b;` or `x;`, is a compile error because it has no effect.
   - A `void` call is valid here and nowhere that needs a value.
-  - `_` is only a binding name. `_ = f();` and `_` in an expression are errors.
 
 - [ ] `if` / `else if` / `else`
   - The condition must be `bool`. Braces are always required.
-  - A struct or typed array literal in an `if`, `while` or `$if` condition must be parenthesized so `{` is not confused with the body.
 
 - [ ] `while`
   - The condition must be `bool` and is evaluated before every iteration. Braces are required. No `else`.
-
-- [ ] `do` loops
-  - `do { ... } while condition;` tests after each iteration. The trailing semicolon is required.
-  - `do type :: i in range(start, stop, step) { ... }` is count-controlled; `type` may be `auto`. The loop variable is declared like other bindings and may be `_` if unused.
-  - There is no `loop` keyword. The token after `do` selects the form: `{` starts do-while; otherwise a type or `auto` starts the count-controlled loop.
-
-- [ ] `$if`
-  - Compile-time conditionals have the same branch shape as runtime `if`, but select branches during compilation.
-  - Allowed at item, statement, struct-body and impl-body level. Not allowed on parameters, and doc comments or attributes cannot attach to a `$if` block.
-
-- [ ] Increment and decrement
-  - `++place;`, `--place;`, `place++;` and `place--;` are statements. The target must be a mutable place.
-  - They are not expressions, so `a[i++] = i` is invalid.
 
 - [ ] `break` / `continue`
   - Apply to the innermost loop. No labels in v0.1. Using either outside a loop is an error.
@@ -507,13 +490,13 @@
     - after an `if` chain that has an `else`, if it is definitely assigned at the end of every branch that does not terminate. Without an `else`, only if it was assigned before the `if`.
     - after a `while`, if it was assigned before the loop. For `while true`, if it is assigned at every `break`.
   - In unreachable code every binding counts as assigned.
-  - A binding must be assigned as a whole before any field or element is written. Use a named struct literal for struct values.
+  - A binding must be assigned as a whole before any field or element is written. Use a struct or array literal.
 
 - [ ] `static`
-  - `[pub] static let [mut] T :: name = expr;`, inside `impl` blocks only.
+  - `[pub] static [mut] T :: name = expr;`, inside `impl` blocks only.
   - One instance for the whole program (static storage duration). Accessed as `%Type.name`.
   - The initializer must be a constant expression (see `const`). It is evaluated at compile time; there is no lazy first-access evaluation.
-  - A static is a place. It is mutable only if declared `static let mut`.
+  - A static is a place. It is mutable only if declared `static mut`.
 
 - [ ] `const`
   - `[pub] const T :: $NAME = expr;`. The name is `$` followed by an upper-case letter.
@@ -532,7 +515,7 @@
     - a literal, or a constant
     - a unary, binary or ternary operator applied to constant expressions, except `float ** float`
     - `$cast`, `$saturate`, `$truncate`, `$bitcast`, `$sizeof` or `$alignof` with constant operands
-    - a struct literal whose field values are constant expressions
+    - an array or struct literal whose elements are constant expressions
   - Not constant expressions: function and method calls, variables, statics (even immutable ones), `$ref`, `$ptr`, pointer dereference, and volatile access.
   - Evaluation follows run-time semantics exactly, with two differences:
     - Anything that would panic at run time is a compile error, in every build mode. In particular, integer overflow is always an error, never wrapping, so a constant's value never depends on the build mode.
@@ -547,7 +530,7 @@
 - [ ] `type` declarations: `type %Name { [pub] T :: field; ... }`
   - User-defined type names carry the `%` sigil.
   - Nominal: two types with identical fields are still distinct.
-  - Struct literals name their fields, so declaration order does not affect literal syntax. The memory layout (field order, padding) is unspecified, and the compiler may reorder fields. `$[layout("C")]` fixes the layout (see Attributes).
+  - Declaration order fixes the order of positional struct literals. The memory layout (field order, padding) is unspecified, and the compiler may reorder fields. `$[layout("C")]` fixes the layout (see Attributes).
   - Fields and `impl` members share one namespace per type: a method, static function, static binding or constant may not have the same name as a field. It is a redeclaration error.
   - No direct self-containment: `%Node` cannot contain a `%Node` or a `[N]%Node`. Recursion through a raw pointer (`*%Node`) is allowed.
   - Empty types are allowed (`type %Empty {}`) and have size 0. Pointer arithmetic on a pointer to a zero-sized type is a compile error.
@@ -584,11 +567,11 @@
   - Members of the type's own `impl` are reachable through a value of the type wherever that value is, subject to `pub`, without importing the type's module.
 
 - [ ] Methods
-  - Receiver forms: `self`, `mut self`, `&self`, `&mut self`. `*self` is not supported.
+  - Receiver forms: `self`, `&self`, `&mut self`. `*self` is not supported.
   - Called as `v%name(args)`. A `&self` or `&mut self` receiver is borrowed automatically. This is the only place a reference is created without `$ref`.
   - Overloading by receiver:
     - `&self` and `&mut self` are distinct signatures and may be overloaded.
-    - Mixing by-value (`self`, `mut self`) and reference (`&self`, `&mut self`) receivers under one method name on a type is an error, whatever the other parameters are. Several by-value overloads may coexist if their other parameters differ.
+    - Mixing by-value (`self`) and reference (`&self`, `&mut self`) receivers under one method name on a type is an error, whatever the other parameters are. Several by-value overloads may coexist if their other parameters differ.
     - `mut` on `self` is not part of the signature, as for ordinary parameters.
   - Choosing a receiver overload for a place receiver:
     - A mutable place tries the `&mut self` candidates first. If none is viable for the arguments, it falls back to `&self`.
@@ -608,7 +591,7 @@
 ## Functions
 
 - [ ] `[pub] func name(params) [-> T] { body }`, at module level. Members of `impl` blocks: see Types. There are no nested functions.
-  - Parameters: `[mut] T :: (name | wildcard)`. Immutable by default. A `mut` parameter is a local copy and never affects the caller.
+  - Parameters: `T :: (name | wildcard)`. Parameter bindings are immutable; use `&mut T` or `*mut T` for mutable access.
   - No return type means `void`. `-> void` is equivalent.
   - `pub` makes the function visible to other modules.
 
@@ -617,7 +600,6 @@
   - Callers always write `$ref(...)`, `$ref(mut ...)` or `$ptr(...)` explicitly. A method receiver is the only exception.
   - The number of arguments must match. No default arguments and no variadics.
   - The calling convention between Xenon functions is unspecified. The compiler may pass a small struct field by field in registers and a large one through a hidden pointer. The observable behaviour is always a copy. `extern` functions use the C ABI (see Foreign functions).
-  - Passing a value larger than a threshold by value (including a `self` receiver and arrays) produces a warning suggesting `&T`. The default threshold is `16 * $sizeof(usize)` bytes (128 on a 64-bit target, 64 on a 32-bit one), configurable in `xenon.toml`. Returning a large value does not warn.
 
 - [ ] Recursion and mutual recursion are allowed. Tail calls are not guaranteed to be optimised. There is no stack-overflow detection in v0.1.
 
@@ -647,15 +629,14 @@
   - Method calls apply the receiver rule (see Types › Methods) first, then these rules to the remaining arguments.
 
 - [ ] Required functions
-  - The language does not require `main`. The selected environment's `required_functions` list names the functions a program must define, with their signatures. An omitted return type means `void`.
-  - The hosted `xenon` environment on POSIX targets requires `main.main(usize, **u8) -> i32 | void`:
+  - The language does not require `main`. The selected environment's `required_functions` list names the functions a program must define, with their signatures (see Compiler Toolchain › Environments). An omitted return type means `void`.
+  - The `hosted` environment requires `main.main(usize, **u8) -> i32 | void`:
     - the argument count, and a pointer to the first of that many arguments
     - each argument is the operating system's own NUL-terminated byte string, unchanged. No encoding is guaranteed, so arguments are not `str`. Reading them requires `unsafe`.
     - the return value is the process exit code. A `void` `main` exits with code 0.
-  - On Windows targets, the `xenon` environment requires `main.main() -> i32 | void`. Programs receive no arguments on Windows in v0.1.
-  - The illustrative `caesium` environment would require `main.setup()` and `main.loop()`.
-  - An entry is the widest signature the environment calls. A program may omit trailing parameters, so `main()`, `main(usize)` and `main(usize, **u8)` all satisfy the `xenon` entry. Parameters may not be retyped, reordered or added. The return type must be one the entry lists.
-  - See Compiler Toolchain › Required Functions.
+  - On a hosted target that passes no program arguments (Windows in v0.1), the entry is `main.main() -> i32 | void` (see Compiler Toolchain › Targets).
+  - An entry is the widest signature the environment calls. A program may omit trailing parameters, so `main()`, `main(usize)` and `main(usize, **u8)` all satisfy the hosted entry. Parameters may not be retyped, reordered or added. The return type must be one the entry lists.
+  - Attributes are not part of a signature: a `$[noreturn]` function with return type `void` satisfies `-> void`.
 
 ---
 
@@ -673,15 +654,15 @@
 ### Discovery
 
 - [ ] The project's modules are exactly the files listed in `project.source_files` in `xenon.toml`, with paths relative to the project root (the directory containing `xenon.toml`). Nothing in the project is discovered automatically.
-- [ ] Standard-library modules are the one exception. They are found under `<installation>/stdlib/<name>/module.toml` and parsed only when a module imports them (see Compiler Toolchain › Standard Library).
-- [ ] Every standard-library module is named under the reserved root `std` (`std.math`, `std.io`). A user module whose name is `std` or starts with `std.` is an error. A new standard-library module can therefore never clash with an existing program.
+- [ ] Standard-library modules are the one exception. They are found under `<installation>/stdlib/<name>/module.toml` and parsed only when a module imports them. v0.1 ships none. (The runtime is a global-scope file, not a module; see Runtime.)
+- [ ] The root `std` is reserved for the future standard library. A user module whose name is `std` or starts with `std.` is an error, so a standard-library module added later can never clash with an existing program.
 - [ ] The environment supplies `runtime.xe`, a global-scope file that is not listed in `source_files` (see Runtime).
 - [ ] Errors:
   - two files declaring the same module name
   - the same file listed twice
   - importing a module that no file declares
   - an import cycle, including a module importing itself
-- [ ] Every function in the environment's `required_functions` list must exist with a matching signature (see Functions › Required functions).
+- [ ] Every function in the environment's `required_functions` list must exist with a matching signature (see Functions › Required functions and Compiler Toolchain › Environments).
 
 ### Imports
 
@@ -693,16 +674,16 @@
 
 ### Paths
 
-- [ ] `.` separates module path segments and reaches a module's or type's members: `math.add`, `physics.$K_E`, `geometry.%Point`, `%Counter.total`, `geometry.%Point.origin()`, `%Vector2.$ZERO`.
-- [ ] `%` accesses a value's field or method: `particle%position`, `vector%length()`. It is never a namespace separator.
-- [ ] `::` is used only between a type and a declaration name, as in `f64 :: value`.
+- [ ] `.` separates module path segments and reaches module/type items: `math.add`, `physics.$K_E`, `geometry.%Point`.
+- [ ] `.` reaches modules and a type's static members: `%Counter.total`, `geometry.%Point.origin()`, `%Vector2.$ZERO`.
+- [ ] An unqualified name is resolved through the current scope, module and global scope; there is no `::` path root.
 - [ ] Sigils keep paths unambiguous: `$` marks constants and intrinsics, `%` marks types, and plain identifiers are modules, functions and variables.
 
 ### Name lookup
 
 - [ ] An unqualified name is looked up in the local scopes from innermost outward, then in the current module, then in the global scope.
 - [ ] Imported modules are never searched. Their items always need a full path.
-- [ ] The first scope that declares the name wins, together with all its overloads. Declarations of the same name in outer scopes are hidden, not merged: a module function `say(i32)` hides the global `say(str)`, so use a distinct name or qualify the module item.
+- [ ] The first scope that declares the name wins, together with all its overloads. Declarations of the same name in outer scopes are hidden, not merged: a module function `say(i32)` hides the global `say(str)`.
 - [ ] An unresolved name is a compile error.
 
 ### Global scope
@@ -715,7 +696,7 @@
 - [ ] A global-scope file may contain anything a module can: functions, types, `impl` blocks, statics and constants.
 - [ ] Example. `libs/utils.xe` has no `module` line:
 
-  ```xenon
+  ```
   pub func say(str :: s) {
       println(s);
   }
@@ -723,12 +704,12 @@
 
   A listed module uses it:
 
-  ```xenon
+  ```
   module main;
 
   func main() -> i32 {
       say("Ping");     // ordinary lookup reaches the global scope
-      say("Pong");     // global-scope lookup is implicit
+      say("Pong");
       return 0;
   }
   ```
@@ -744,7 +725,7 @@
 
 - [ ] A type with a private field can only be built by a struct literal inside its own module. A `pub static func` constructor is then the only way in, so it can enforce the type's invariants:
 
-  ```xenon
+  ```
   module verification.age;
 
   pub type %Age {
@@ -769,7 +750,6 @@
 ## Attributes
 
 - [ ] An attribute is written `$[name]` or `$[name(args)]` on the line(s) directly before a declaration. Several attributes may be stacked, in any order.
-- [ ] Attributes attach to items, struct fields and methods. They cannot attach to `module`, `import`, `$if` blocks, parameters or statements. `//!` doc comments are separate tokens and may document `module`, `import` and items, as well as struct fields and methods.
 - [ ] Arguments are literals. In v0.1 every attribute argument is a string literal.
 - [ ] An unknown attribute, an attribute on a declaration it does not apply to, a wrong argument, and the same attribute twice on one declaration are all compile errors.
 - [ ] v0.1 defines exactly three attributes:
@@ -800,7 +780,7 @@
   - the type's alignment is its largest field alignment
 - [ ] Example on x86-64 Linux:
 
-  ```xenon
+  ```
   $[layout("C")]
   type %Sample {
       u8  :: flags;   // offset 0, then 7 padding bytes
@@ -830,7 +810,7 @@
   - Calls go one way only in v0.1: Xenon can call C, but C cannot call Xenon (no exported functions, no callbacks; there are no function pointer types).
   - To expose a foreign function safely, wrap it in an ordinary function with an `unsafe` block, keeping the `extern` declaration private (see Runtime for examples).
 
-  ```xenon
+  ```
   $[link_name("malloc")]
   extern func c_malloc(usize :: size) -> *mut void;
 
@@ -855,7 +835,7 @@
   | `str` (parameter only) | `const uint8_t *bytes, size_t length` (see below) |
   | `void` (return only) | `void` |
 
-  - The toolchain provides a C header defining `XenonChar` and `XenonRune`.
+  - The environment's `libruntime.h` defines `XenonChar` and `XenonRune`, so C code that Xenon calls can use them (see Compiler Toolchain › The C runtime).
   - Arrays have the same layout as in C: `[N]T` is `T arr[N]`. They may be fields of `$[layout("C")]` types (C passes such structs by value, array included) and may sit behind a pointer. An array cannot be an `extern` parameter or return type, because C cannot pass or return arrays by value (an array parameter in C is really a pointer).
 - [ ] Values coming back from C are checked against Xenon's guarantees:
   - A returned `bool` must be 0 or 1, a returned `char` at most 127, and a returned `rune` a Unicode scalar value. Anything else panics, in every build mode.
@@ -867,7 +847,7 @@
 
 - [ ] **By value.** A `$[layout("C")]` type may be passed to and returned from `extern` functions by value. It is passed exactly as the target's C ABI passes the equivalent `struct`, which may be in registers or through a hidden pointer depending on its size and the target.
 
-  ```xenon
+  ```
   $[layout("C")]
   type %Vec3 {
       pub f64 :: x;
@@ -888,7 +868,7 @@
 - [ ] **Opaque handles.** A pointer to a type *without* `$[layout("C")]` may also cross the boundary, but C must treat it as opaque: store it and hand it back, never dereference it. Dereferencing it from C is undefined behaviour.
   - To hold a C library's opaque handle (C's `FILE *`, for example), declare an empty type and use a pointer to it. This is type-safe where `*void` is not, since a `*mut %CFile` cannot be confused with any other pointer:
 
-    ```xenon
+    ```
     type %CFile {}
 
     $[link_name("fopen")]
@@ -907,14 +887,14 @@
   - The bytes are valid UTF-8 and not NUL-terminated, so a `str` can never be passed where a C string is expected.
   - The foreign function must not write through the pointer.
 
-  ```xenon
+  ```
   // Xenon
   $[link_name("xenon__panic")]
   extern func rt_panic(str :: message);
   ```
 
   ```c
-  /* C */
+  // C
   void xenon__panic(const uint8_t *bytes, size_t length);
   ```
 
@@ -922,20 +902,206 @@
 
 ## Runtime
 
-- [ ] `runtime.xe` is a global-scope file supplied by the selected environment (see Modules › Global scope). Its `pub` items are visible in every module without an import.
-- [ ] Its contents are defined by each environment and are provisional. The `xenon` environment provides:
+- [ ] The runtime is the global-scope file `runtime.xe` of the selected environment (see Modules › Global scope). Its `pub` items are visible in every module without an import.
+- [ ] Platform-specific behaviour is not written in Xenon. The runtime calls a short list of C hooks that the environment's `libruntime.c` implements (see Compiler Toolchain › The C runtime). The contents below are provisional.
+- [ ] The `hosted` runtime provides:
   - **Constants:** `$NaN`, `$Inf`, `$NegInf` (`f64`) and `$NaN32`, `$Inf32`, `$NegInf32` (`f32`). `$NaN` and `$NaN32` are the canonical quiet NaN (see Bindings › Constant expressions).
-  - **`panic(str)`:** `$[noreturn]`. Reports the message in an environment-defined way and terminates the program with a non-zero exit status. There is no unwinding. Every panic the spec describes (bounds checks, overflow in debug builds, failed `$cast`, and so on) behaves this way.
-  - **`exit(i32)`:** `$[noreturn]`. Terminates the program with the given exit status.
+  - **`panic(str)`:** `$[noreturn]`. Writes the message to standard error and terminates the program with a non-zero exit status. It never returns. There is no unwinding. Every panic the spec describes (bounds checks, overflow in debug builds, failed `$cast`, and so on) behaves this way.
   - **`assert(bool, str)`:** panics with the message when the condition is `false`, in every build mode.
-  - **`print(str)`:** writes the string's bytes to standard output, unchanged. No newline is added.
-  - **`println(str)`:** `print`, followed by `"\n"`. The newline is always `\n`, on every target.
   - **`abs`:** overloads for `i8`, `i16`, `i32`, `i64`, `isize`, `f32` and `f64`. Integer `abs` of `$min(iN)` overflows (see Primitives › Integer arithmetic). Float `abs` clears the sign bit, as IEEE 754 specifies, so `abs(-0.0)` is `0.0` and NaN stays NaN.
-  - **`mod` and `modulo`:** overloads for every integer type and `f32`/`f64`. They match Fortran `MOD` and `MODULO` respectively; they are functions, not operators.
   - **`sqrt`:** `f32` and `f64` overloads, correctly rounded, as IEEE 754 requires.
   - **`exp`:** `f32` and `f64` overloads. Accuracy is implementation-defined and must be documented, as for `float ** float`.
   - **`is_nan`, `is_inf`, `is_finite`:** `f32` and `f64` overloads. Classify by bit pattern, so they are exact and never raise a floating-point exception. `is_inf` is true for both infinities. `is_finite` is false for NaN and both infinities.
+  - **`exit(i32)`:** `$[noreturn]`. Terminates the program with the given exit status.
+  - **`print(str)`:** writes the string's bytes to standard output, unchanged. No newline is added.
+  - **`println(str)`:** `print`, followed by `"\n"`. The newline is always `\n`, on every target.
 - [ ] The runtime has no `pow`: use `**`.
+
+---
+
+## Compiler Toolchain
+
+### Targets, environments and the runtime
+
+- [ ] A build is defined by three things. The project file selects only the target; the target decides the environment.
+
+  | Concept | Answers | Examples |
+  | --- | --- | --- |
+  | **Target** | Where does the code run? | `x86_64-linux`, `x86_64-windows` |
+  | **Environment** | What does a program look like, and what services can it assume? Fixed by the target. | `hosted` |
+  | **Runtime** | What library code does every program get? | `runtime.xe` and `libruntime.c`, one pair per environment |
+
+- [ ] Each target belongs to exactly one environment, named by the `environment` key of its target definition. A project never names an environment. `x86_64-linux` is a `hosted` target; a bare-metal target such as `thumbv6m-none-eabi` would belong to a `freestanding` environment.
+- [ ] v0.1 supports `hosted` targets only (see Planned: freestanding targets).
+- [ ] The language does not change with the selection. Float semantics, integer rules and every check in this document are the same on every target. Only what the spec calls *target-defined* varies: pointer width, sizes and alignments, the null address, and the C ABI.
+- [ ] `xenon` names the language, the compiler is `xec`, and `xenon.toml` is the project file. Nothing else uses the name.
+
+### Installation layout
+
+- [ ] The toolchain installation contains:
+
+  ```
+  <installation>/
+  ├── bin/
+  │   └── xec
+  ├── config/
+  │   └── config.toml             toolchain version and the target list
+  ├── environments/
+  │   └── hosted/
+  │       ├── environment.toml
+  │       ├── runtime.xe          the Xenon half of the runtime
+  │       ├── libruntime.c        the C half of the runtime
+  │       └── libruntime.h        C declarations shared by the two halves
+  └── stdlib/                     standard-library modules (none in v0.1)
+  ```
+
+- [ ] `xec` finds the installation from its own location: the installation directory is the parent of the directory that contains `xec`. The installation can therefore be moved or copied without reconfiguring anything.
+- [ ] Every environment directory has the same four fixed file names: `environment.toml`, `runtime.xe`, `libruntime.c` and `libruntime.h`.
+- [ ] `stdlib/` holds one directory per standard-library module (see Modules › Discovery). It is empty in v0.1.
+
+### Configuration (`config/config.toml`)
+
+- [ ] `config.toml` holds the toolchain's version and the list of targets it can build for:
+
+  ```toml
+  [toolchain]
+  version = "0.1.0"
+
+  [targets.x86_64-linux]
+  llvm_triple   = "x86_64-unknown-linux-gnu"
+  pointer_width = 64
+  null_address  = 0
+  environment   = "hosted"
+
+  [targets.x86_64-windows]
+  llvm_triple     = "x86_64-pc-windows-msvc"
+  pointer_width   = 64
+  null_address    = 0
+  environment     = "hosted"
+  entry_arguments = false
+  ```
+
+- [ ] `toolchain.version`: the toolchain's version, as `major.minor.patch`.
+- [ ] Each `[targets.<name>]` table defines one target. The table's name is the name `build.target` uses (see Targets).
+- [ ] An upgrade may replace `config.toml`, so edits to it can be lost. A project that needs a target the toolchain does not list defines it in the project instead (see The project file).
+
+### Environments
+
+- [ ] An environment is a directory under `environments/`. v0.1 has one, built into the toolchain: `hosted`. An operating system starts the program, passes it arguments (where the target has them), and receives its exit status. Standard output and error exist. User-defined environments are not supported.
+- [ ] `environment.toml` describes the environment:
+
+  ```toml
+  name = "hosted"
+  required_functions = [
+      "main.main(usize, **u8) -> i32 | void",
+  ]
+  required_hooks = ["xenon__panic", "xenon__exit", "xenon__print"]
+  ```
+
+  - `required_functions`: signatures in Xenon syntax. `|` in the return position lists the accepted return types. The matching rules are in Functions › Required functions.
+  - `required_hooks`: the C symbols the environment's `libruntime.c` must define (see The C runtime).
+- [ ] `runtime.xe` is the environment's global-scope runtime file (see Runtime). `libruntime.c` and `libruntime.h` are its C half (see The C runtime).
+
+### Targets
+
+- [ ] A target is a `[targets.<name>]` table in `config/config.toml`, or a target file in the project (see The project file). Both use the same keys.
+
+  | Key | Required | Meaning |
+  | --- | --- | --- |
+  | `llvm_triple` | yes | The LLVM target triple. |
+  | `pointer_width` | yes | 16, 32 or 64 bits: the width of `usize`, `isize` and pointers. It must agree with the triple. |
+  | `null_address` | yes | The address of a null pointer (see Memory › Null). |
+  | `environment` | yes | The environment this target belongs to. v0.1: `"hosted"`. |
+  | `cpu` | no | The CPU model, selecting the instruction set. |
+  | `entry_arguments` | no | Default `true`. When `false`, the target passes no program arguments and the entry is `main.main() -> i32 or void`. |
+
+- [ ] Floating point is not configurable. Every target provides IEEE 754 binary32 and binary64 with the semantics in Primitives, and a project cannot change that.
+
+### The C runtime (`libruntime.c`)
+
+- [ ] The toolchain turns the program's `.xe` files into LLVM IR and compiles them together with the environment's `libruntime.c`, using a C compiler for the target's triple. The C file is the platform-specific part of the runtime, and it has two jobs: implementing the hooks, and calling the program's entry function.
+- [ ] One `libruntime.c` serves every target of its environment. Differences between targets are handled in C, with the compiler's own predefined macros (`_WIN32`, `__linux__`) and with one macro the toolchain defines from the target: `XENON_ENTRY_ARGUMENTS`, which is `1` or `0` according to `entry_arguments`.
+- [ ] `libruntime.h` declares everything the two halves share: the hooks, the entry function, and the typedefs `XenonChar` and `XenonRune`. The toolchain adds the environment's directory to the include path, so `libruntime.c` writes `#include "libruntime.h"`.
+
+#### Hooks
+
+- [ ] The Xenon runtime reaches the platform only through hooks: C functions that the environment's `libruntime.c` defines.
+
+  | Hook | C signature |
+  | --- | --- |
+  | `xenon__panic` | `_Noreturn void xenon__panic(const uint8_t *bytes, size_t length)` |
+  | `xenon__exit` | `_Noreturn void xenon__exit(int32_t code)` |
+  | `xenon__print` | `void xenon__print(const uint8_t *bytes, size_t length)` |
+  | `sqrt`, `sqrtf`, `exp`, `expf` | the C math library signatures |
+
+- [ ] Strings reach hooks as a pointer and a length, the lowering described in Foreign functions. The bytes are valid UTF-8 and not NUL-terminated.
+- [ ] A hook is required only if a runtime function that calls it is part of the program. Unused runtime functions are removed. `xenon__panic` is always required, because the language itself panics.
+- [ ] A missing hook is a link error that names it.
+- [ ] `xenon__panic` receives the panic message and must not return. It writes the message to standard error and exits with a non-zero status.
+- [ ] The math hooks come from the system math library. `sqrt` and `sqrtf` must be correctly rounded, because the spec promises it.
+
+#### Program entry and startup
+
+- [ ] The compiler generates one function in the program: the **entry function**. It has a C ABI and a fixed name, and it calls `main.main`, passing only the parameters that `main.main` declares:
+
+  ```c
+  int32_t xenon__entry(size_t argc, uint8_t **argv);
+  ```
+
+  It returns `main`'s exit status, or 0 if `main` returns `void`. When `XENON_ENTRY_ARGUMENTS` is `0`, `libruntime.c` passes `0` and `NULL`, and a `main` that declares parameters is rejected at compile time.
+- [ ] The program does no initialisation of its own. Constants and statics are evaluated at compile time (see Bindings), so there is no initialisation code and no initialisation order. Everything that runs before `xenon__entry` is the system's C runtime and `libruntime.c`.
+- [ ] The system's C runtime starts the program and calls C's `main`, which `libruntime.c` defines. The toolchain links as for any C program. `xenon__exit` can call the C library's `exit`.
+
+  ```c
+  #include "libruntime.h"
+
+  int main(int argc, char **argv) {
+  #if XENON_ENTRY_ARGUMENTS
+      return xenon__entry((size_t)argc, (uint8_t **)argv);
+  #else
+      (void)argc; (void)argv;
+      return xenon__entry(0, NULL);
+  #endif
+  }
+  ```
+
+### The project file (`xenon.toml`)
+
+- [ ] Example:
+
+  ```toml
+  [project]
+  name = "My Project"
+  executable_name = "my_project"
+  source_files = ["src/main.xe", "libs/utils.xe"]
+
+  [build]
+  target       = "x86_64-linux"
+  optimisation = "release"
+  ```
+
+- [ ] Keys:
+
+  | Key | Required | Meaning |
+  | --- | --- | --- |
+  | `project.name` | yes | The project's display name. Free text; it does not affect the build. |
+  | `project.executable_name` | yes | The executable's file name, without an extension. It starts with a letter or `_`, followed by letters, digits, `_` or `-`. The executable is written to the `binary` directory, and on Windows targets the compiler adds `.exe`. |
+  | `project.source_files` | yes | The project's source files, relative to the project root (see Modules › Discovery). |
+  | `build.target` | yes | The name of a target in `config.toml`, or the path of a target file in the project (any value ending in `.toml`). The target decides the environment. |
+  | `build.optimisation` | no | `"debug"` (default) or `"release"`: the optimisation level. It also determines integer overflow behaviour: debug builds panic, release builds wrap (see Primitives › Integer arithmetic). It never changes floating-point results. |
+
+- [ ] A project may define its own target in a file: `target = "targets/arm-linux.toml"`. The file holds one target, with the keys of a `[targets.<name>]` table at its top level. It uses its environment's `libruntime.c`.
+- [ ] Unknown sections and keys are errors. In particular there is no `environment` key (the target decides it) and no `[capabilities]` table (floating point is not configurable).
+
+### Planned: freestanding targets
+
+- [ ] Not in v0.1. Bare-metal targets such as microcontrollers are the intended second environment, `freestanding`: no operating system, no standard output, no exit status. The language already has what such programs need (raw pointers, `unsafe`, volatile access, `$[layout("C")]`, `extern`). What the toolchain would still need to define:
+  - the entry contract, probably `main.main() -> void` marked `$[noreturn]`. An Arduino-style `setup()` and `loop()` would be a further environment
+  - startup code and a linker script: the vector table, the initial stack pointer, initialising data and zeroing `.bss`, then calling the entry function. One `libruntime.c` per environment cannot hold startup code for every chip, so freestanding targets would need per-target `c_source` and `linker_script` keys
+  - the compiler's builtins library, for CPUs without hardware floating point or 64-bit division
+  - the math functions `sqrt` and `exp`, either from a math library or as compiler intrinsics
+  - target features such as whether a heap allocator exists
+  - a `xenon__panic` that has no standard error to write to
 
 ---
 

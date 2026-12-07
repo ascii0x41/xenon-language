@@ -12,7 +12,7 @@ namespace xenon::ast {
 
     enum class Kind {
         Path, DeclName, DocComment, Attribute, AttributeList,
-        BuiltinType, NamedType, RefType, PtrType, ArrayType, FuncType, AutoType,
+        BuiltinType, NamedType, RefType, PtrType, ArrayType, AutoType,
         IntLit, FloatLit, StrLit, RuneLit, BoolLit, NullptrLit, NameRef, SelfExpr,
         ParenExpr, UnaryExpr, BinaryExpr, CondExpr, CallExpr, FieldExpr, IndexExpr,
         ArrayLit, StructLit, SizeofExpr, AlignofExpr, NumericLimitExpr, CastExpr, RefExpr, PtrExpr,
@@ -59,7 +59,6 @@ namespace xenon::ast {
             case Kind::RefType: return "RefType";
             case Kind::PtrType: return "PtrType";
             case Kind::ArrayType: return "ArrayType";
-            case Kind::FuncType: return "FuncType";
             case Kind::AutoType: return "AutoType";
             case Kind::IntLit: return "IntLit";
             case Kind::FloatLit: return "FloatLit";
@@ -291,12 +290,6 @@ namespace xenon::ast {
         TypePtr element;
         ArrayType(source::Span span, ExpressionPtr size_expr, TypePtr element_type)
             : Node(Kind::ArrayType, span), size(std::move(size_expr)), element(std::move(element_type)) {}
-    };
-    struct FuncType final : Node {
-        std::vector<TypePtr> parameters;
-        TypePtr return_type;
-        FuncType(source::Span span, std::vector<TypePtr> params = {}, TypePtr result = nullptr)
-            : Node(Kind::FuncType, span), parameters(std::move(params)), return_type(std::move(result)) {}
     };
     struct AutoType final : Node { AutoType(source::Span span) : Node(Kind::AutoType, span) {} };
 
@@ -586,9 +579,8 @@ namespace xenon::ast {
     struct Param final : Node {
         TypePtr type;
         DeclNamePtr name;
-        bool mut;
-        Param(source::Span span, TypePtr param_type, DeclNamePtr param_name, bool m)
-            : Node(Kind::Param, span), type(std::move(param_type)), name(std::move(param_name)), mut(m) {}
+        Param(source::Span span, TypePtr param_type, DeclNamePtr param_name)
+            : Node(Kind::Param, span), type(std::move(param_type)), name(std::move(param_name)) {}
     };
     struct MethodDecl final : Node {
         bool is_public;
@@ -663,7 +655,6 @@ namespace xenon::ast {
     XENON_AST_FACTORY(RefType)
     XENON_AST_FACTORY(PtrType)
     XENON_AST_FACTORY(ArrayType)
-    XENON_AST_FACTORY(FuncType)
     XENON_AST_FACTORY(AutoType)
     XENON_AST_FACTORY(IntLit)
     XENON_AST_FACTORY(FloatLit)

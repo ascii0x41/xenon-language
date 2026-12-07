@@ -1,0 +1,3 @@
+func scale(mut f64 :: x) {
+    x = 1.0;
+}

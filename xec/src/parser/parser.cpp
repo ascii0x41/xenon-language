@@ -382,30 +382,6 @@ result::Result<ast::TypePtr> Parser::parse_type() {
         auto elem = parse_type();
         if (!elem) { --depth_; return elem.error(); }
         result = ast::make_ArrayType(span_from(start, elem.value()->span), std::move(size.value()), std::move(elem.value()));
-    } else if (check(lexer::TokenKind::Func)) {
-        advance();
-        source::Span func_start = start;
-        std::vector<ast::TypePtr> params;
-        ast::TypePtr ret;
-        if (!match(lexer::TokenKind::LParen))
-            return diagnostics::Diagnostic{diagnostics::Severity::error, "expected '(' after func type", peek().span};
-        if (!check(lexer::TokenKind::RParen)) {
-            while (true) {
-                auto param = parse_type();
-                if (!param) { --depth_; return param.error(); }
-                params.push_back(std::move(param.value()));
-                if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RParen)) break;
-            }
-        }
-        if (!match(lexer::TokenKind::RParen))
-            return diagnostics::Diagnostic{diagnostics::Severity::error, "expected ')' after func type parameters", peek().span};
-        if (match(lexer::TokenKind::Arrow)) {
-            auto parsed = parse_type();
-            if (!parsed) { --depth_; return parsed.error(); }
-            ret = std::move(parsed.value());
-        }
-        source::Span end = ret ? ret->span : previous_span();
-        result = ast::make_FuncType(span_from(func_start, end), std::move(params), std::move(ret));
     } else if (check(lexer::TokenKind::PctIdent) || check(lexer::TokenKind::Identifier)) {
         auto path = parse_type_path();
         if (!path) { --depth_; return path.error(); }
@@ -660,6 +636,29 @@ result::Result<ast::ExpressionPtr> Parser::parse_postfix() {
     return expr;
 }
 
+result::Result<ast::ExpressionPtr> Parser::parse_place() {
+    if (check(lexer::TokenKind::Star)) {
+        const source::Span start = advance().span;
+        auto operand = parse_place();
+        if (!operand) return operand.error();
+        return ast::ExpressionPtr(ast::make_UnaryExpr(
+            span_from(start, operand.value()->span),
+            ast::UnaryOp::Dereference, std::move(operand.value())));
+    }
+    if (check(lexer::TokenKind::DoubleStar)) {
+        const source::Span start = advance().span;
+        auto operand = parse_place();
+        if (!operand) return operand.error();
+        ast::ExpressionPtr inner = ast::make_UnaryExpr(
+            span_from(start, operand.value()->span),
+            ast::UnaryOp::Dereference, std::move(operand.value()));
+        return ast::ExpressionPtr(ast::make_UnaryExpr(
+            span_from(start, inner->span),
+            ast::UnaryOp::Dereference, std::move(inner)));
+    }
+    return parse_postfix();
+}
+
 result::Result<ast::ExpressionPtr> Parser::parse_primary() {
     if (depth_++ >= MAX_DEPTH)
         return diagnostics::Diagnostic{diagnostics::Severity::error, "maximum parser nesting depth exceeded", peek().span};
@@ -878,8 +877,11 @@ result::Result<ast::ExpressionPtr> Parser::parse_intrinsic_expr() {
                                   std::move(type.value()), std::move(value.value())));
     }
     bool mut = match(lexer::TokenKind::Mut);
-    auto place = parse_unary();
+    auto place = parse_place();
     if (!place) return place.error();
+    if (!is_place(place.value()))
+        return diagnostics::Diagnostic{diagnostics::Severity::error,
+            "intrinsic operand must be a place", place.value()->span};
     auto close = expect(lexer::TokenKind::RParen, "expected ')' after intrinsic place");
     if (!close) return close.error();
     if (name == "$ref") return ast::ExpressionPtr(ast::make_RefExpr(span_from(intrinsic.span, close.value().span),
@@ -969,6 +971,13 @@ result::Result<ast::StatementPtr> Parser::parse_var_decl(bool module_level) {
         diagnostics_.error("let is not allowed at module level", start);
     return ast::StatementPtr(ast::make_VarDecl(span_from(start, previous_span()), storage_for(storage_token),
                              mut, std::move(type), std::move(name.value()), std::move(init)));
+}
+
+result::Result<ast::StatementPtr> Parser::parse_top_var_decl() {
+    if (!check(lexer::TokenKind::Static) && !check(lexer::TokenKind::Const))
+        return diagnostics::Diagnostic{diagnostics::Severity::error,
+            "top-level declaration must be static or const", peek().span};
+    return parse_var_decl(true);
 }
 
 result::Result<ast::StatementPtr> Parser::parse_if_stmt() {
@@ -1119,7 +1128,7 @@ result::Result<ast::StatementPtr> Parser::parse_stmt() {
     if (check(lexer::TokenKind::PlusPlus) || check(lexer::TokenKind::MinusMinus)) {
         const bool increment = check(lexer::TokenKind::PlusPlus);
         advance();
-        auto target = parse_unary();
+        auto target = parse_place();
         if (!target) return target.error();
         if (!is_place(target.value()))
             return diagnostics::Diagnostic{diagnostics::Severity::error, "invalid increment/decrement target", target.value()->span};
@@ -1225,22 +1234,15 @@ result::Result<ast::FieldDeclPtr> Parser::parse_field_decl() {
 
 result::Result<ast::ParamPtr> Parser::parse_param() {
     source::Span start = peek().span;
-    auto mut = match(lexer::TokenKind::Mut);
     ast::TypePtr type;
-    if (check(lexer::TokenKind::Amp) || check(lexer::TokenKind::AmpAmp)) {
-        auto parsed = parse_type();
-        if (!parsed) return ast::ParamPtr{};
-        type = std::move(parsed.value());
-    } else {
-        auto parsed = parse_type();
-        if (!parsed) return ast::ParamPtr{};
-        type = std::move(parsed.value());
-    }
+    auto parsed = parse_type();
+    if (!parsed) return ast::ParamPtr{};
+    type = std::move(parsed.value());
     if (!match(lexer::TokenKind::ColonColon))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected `::` after parameter type", peek().span};
     auto name = parse_decl_name();
     if (!name) return ast::ParamPtr{};
-    return ast::make_Param(span_from(start, previous_span()), std::move(type), std::move(name.value()), mut);
+    return ast::make_Param(span_from(start, previous_span()), std::move(type), std::move(name.value()));
 }
 
 result::Result<ast::NodePtr> Parser::parse_module_decl() {
@@ -1282,7 +1284,8 @@ result::Result<ast::ItemPtr> Parser::parse_func_decl() {
                 self_param = ast::make_SelfParam(previous_span(), ast::SelfParamKind::Value);
             } else if (check(lexer::TokenKind::Amp)) {
                 advance();
-                if (match(lexer::TokenKind::Mut) && check(lexer::TokenKind::Self)) {
+                if (check(lexer::TokenKind::Mut) && peek(1).kind == lexer::TokenKind::Self) {
+                    advance();
                     advance();
                     self_param = ast::make_SelfParam(previous_span(), ast::SelfParamKind::RefMut);
                 } else if (check(lexer::TokenKind::Self)) {
@@ -1561,7 +1564,7 @@ result::Result<ast::ItemPtr> Parser::parse_item(ast::DocComments leading_docs) {
         item = std::move(parsed.value());
     } else if (check(lexer::TokenKind::Static) || check(lexer::TokenKind::Const)) {
         source::Span start = peek().span;
-        auto parsed = parse_var_decl(true);
+        auto parsed = parse_top_var_decl();
         if (!parsed) return parsed.error();
         item = ast::ItemPtr(std::move(parsed.value()));
         (void)start;

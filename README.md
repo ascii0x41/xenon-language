@@ -42,7 +42,7 @@ xec init
 `xec init` sets up a project in the current directory. It creates:
 
 - `xenon.toml`, the project file. It lists the project's source files and settings. See [xenon.toml](docs/compiler/xenon-toml.md).
-- `src/main.xe`, the main module, containing the program's entry point `main::main` and the following program:
+- `src/main.xe`, the main module, containing the program's entry point `main.main` and the following program:
 
 ```xenon
 module main;
@@ -58,14 +58,14 @@ func main() {
 xec build
 ```
 
-This compiles the project and writes the executable to the `binary` directory, named after the project. Run it:
+This compiles the project and writes the executable to the `build` directory, named after the project. Run it:
 
 ```bash
-./binary/hello          # Linux and macOS
+./build/hello          # Linux and macOS
 ```
 
 ```bat
-binary\hello.exe        :: Windows
+build\hello.exe        :: Windows
 ```
 
 You should see:

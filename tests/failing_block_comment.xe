@@ -1,0 +1,2 @@
+/* block comments are not supported */
+func main() {}

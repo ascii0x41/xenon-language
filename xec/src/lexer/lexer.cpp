@@ -406,7 +406,18 @@ void Lexer::scan(TokenStream& out, std::vector<diagnostics::Diagnostic>& ds) {
       case '*': if(match('*')) { if(match('=')) emit(out,TokenKind::DoubleStarEq,start_,current_); else emit(out,TokenKind::DoubleStar,start_,current_); } else if(match('=')) emit(out,TokenKind::StarEq,start_,current_); else emit(out,TokenKind::Star,start_,current_); break;
       // TODO(OPEN-BLOCK-COMMENTS): block comments are undecided in the EBNF; this lexer only skips // lines.
       case '/':
-        if(match('/')) {
+        if(match('*')) {
+            report(ds,start_,current_,"block comments are not supported; use // line comments");
+            while (!is_at_end()) {
+                if (peek() == '*' && peek_next() == '/') {
+                    ++current_; ++current_;
+                    emit(out,TokenKind::Error,start_,current_);
+                    break;
+                }
+                ++current_;
+            }
+            if (is_at_end()) emit(out,TokenKind::Error,start_,current_);
+        } else if(match('/')) {
             if(peek()=='!') {
                 ++current_;
                 while(peek()!='\n' && !is_at_end()) ++current_;

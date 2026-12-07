@@ -60,7 +60,8 @@ line_comment = "//" { any_char_except_newline } ;
    ordinary line comment. *)
 doc_comment  = "//!" { any_char_except_newline } ;
 
-(* Block comments: [OPEN] *)
+(* Block comments are not in the language. Only line comments ("//") and
+   doc comments ("//!") are accepted. *)
 
 (* "$[" is ONE token, the start of an attribute list. It is the only
    case where "$" is not followed by an identifier and is still valid. The
@@ -146,9 +147,9 @@ literal     = int_lit | float_lit | str_lit | rune_lit
    2. PATHS AND NAMES
    ---------------------------------------------------------------------- *)
 
-(* "." is the namespace/module separator. [DECIDED]
-   "::" is reserved for declarations. [DECIDED]
-   "%"  is field access and the type sigil. *)
+(* "." is the module/type/static path separator.
+   "::" separates a declaration's type from its name.
+   "%" is field access and the type sigil. *)
 
 module_path = ident { "." ident } ;
 
@@ -179,7 +180,7 @@ name_ref    = { ident "." } [ pct_ident "." ] ( ident | ct_ident ) ;
    3. TYPES
    ---------------------------------------------------------------------- *)
 
-type        = ref_type | ptr_type | array_type | func_type | named_type ;
+type        = ref_type | ptr_type | array_type | named_type ;
 
 (* The only aggregate type besides user types. [DECIDED]
    N is a compile-time constant expression:  [3]f64   [$N]%Vector2
@@ -192,10 +193,6 @@ ref_type    = "&" [ "mut" ] type ;
 ptr_type    = "*" [ "mut" ] type ;
 
 named_type  = builtin_type | type_path ;
-
-(* [PROVISIONAL] needed so "let auto :: f = sqrt" can be written with an
-   explicit type when sqrt is overloaded. *)
-func_type   = "func" "(" [ type { "," type } [ "," ] ] ")" [ "->" type ] ;
 
 (* In type position the lexer may produce "&&" for a reference to a reference.
    The parser must split it into two "&". Likewise "**" becomes two "*", and
@@ -219,6 +216,10 @@ func_type   = "func" "(" [ type { "," type } [ "," ] ] ")" [ "->" type ] ;
        const f64 :: $PI = 3.14159265358979;                                 *)
 var_decl    = ( "let" | "static" | "const" ) [ "mut" ]
               ( type | "auto" ) "::" decl_name [ "=" expr ] ";" ;
+
+(* At module/top level, declarations are static or const only. *)
+top_var_decl = ( "static" | "const" ) [ "mut" ]
+               ( type | "auto" ) "::" decl_name [ "=" expr ] ";" ;
 
 decl_name   = ident | ct_ident | wildcard ;
 
@@ -257,9 +258,9 @@ import_decl  = { doc_comment } "import" module_path ";" ;
 
 item        = decl_item | ct_if_item ;
 
-(* "var_decl" here is "static" and "const" only. A "$if" block is not a
+(* "top_var_decl" here is "static" and "const" only. A "$if" block is not a
    declaration, so it takes no doc comments or attributes. *)
-decl_item   = leading ( type_decl | impl_decl | func_decl | var_decl ) ;
+decl_item   = leading ( type_decl | impl_decl | func_decl | top_var_decl ) ;
 
 (* Doc comments and attribute lists may appear before items, struct
    fields and methods, in any order and any number. Not allowed (for now) on
@@ -287,7 +288,7 @@ func_decl   = [ "pub" ] "func" ident "(" [ param_list ] ")" [ "->" type ]
 method_decl = leading [ "pub" ] "func" ident "(" [ self_param [ "," param_list ] | param_list ] ")"
               [ "->" type ] ( block | ";" ) ;
 
-self_param  = ( "&" [ "mut" ] | [ "mut" ] ) "self" ;
+self_param  = "&" [ "mut" ] "self" | "self" ;
 
 param_list  = param { "," param } [ "," ] ;
 
@@ -296,12 +297,9 @@ param_list  = param { "," param } [ "," ] ;
    Every declaration has a type, even if that type is just "auto". This is
    the reason for type-first order: with "name :: type", "auto" would not be
    needed, but nothing would be uniformly typed. *)
-(* [PROPOSED] A leading "mut" makes the parameter binding itself mutable inside
-   the function body, exactly like "let mut". It is not part of the overload
-   signature. It is separate from "&mut T", which is a reference TYPE:
-       func scale(mut f64 :: x, f64 :: k) -> f64 { x *= k; return x; }
-   "mut self" is the same idea for a by-value receiver. *)
-param       = [ "mut" ] type "::" ( ident | wildcard ) ;
+(* Parameters are immutable bindings. Reference and pointer mutability belongs
+   to the type, for example &mut T or *mut T. *)
+param       = type "::" ( ident | wildcard ) ;
 
 (* Compile-time conditional at item level. Branches contain items. *)
 ct_if_item  = "$if" expr "{" { item } "}"
@@ -499,59 +497,6 @@ intrinsic_expr
 place       = postfix_expr | "*" place ;
 (* A place must denote a storage location. A dereference is syntactically a
    place; whether its pointer is valid and mutable is a semantic check. *)
-
-
-(* ======================================================================
-   OPEN ISSUES
-   ======================================================================
-
-   RESOLVED
-     - Remainder: ordinary functions mod and modulo, overloaded for ints
-       and floats. "%" is never infix.
-     - Parameters are "type :: name".
-     - Unsuffixed literals default to i32 / f64 in overload rule 6. This
-       needs no grammar change: the token only carries an "unsuffixed" flag.
-       (Update the spec text: add(1.0, 2.0) with f32/f64 overloads now
-       picks f64.)
-     - 'x' is the one character literal: rune by default, adopting char when
-       it fits in a byte.
-     - $cast wraps on overflow. $bitcast, $saturate and $truncate exist.
-       All four take (type, expr).
-     - Intrinsics with type or place arguments have dedicated productions
-       (intrinsic_expr). Call arguments are always expressions.
-     - "import module_path;", with the file list in xenon.toml.
-     - Arrays are [N]T. No tuples, no slices (as of v0.1.3). Generics and
-       slices come in 1.2.x. Both typed and untyped array literals are
-       supported; see array_lit.
-     - C-style ternary expressions are lazy and right-associative, with the
-       lowest expression precedence.
-     - Struct literals use named fields only.
-     - Unary "*" dereferences a raw pointer in unsafe code; prefix "**" is two
-       dereferences, while infix "**" is exponentiation.
-     - "++" / "--" are prefix and postfix statements only, not expressions.
-     - "_" is accepted only in binding positions: the do-loop variable, a
-       declaration name, or a parameter name. It is not an assignment target
-       or an expression.
-     - "$if" is allowed in struct bodies and impl blocks.
-     - "module" is optional (implicit <root> module). Several files may
-       contribute to one module. The entry point is always main.main.
-     - Loops: "while", do-while ("do { } while cond;") and the
-       count-controlled "do type :: i in range(...)". No "loop" keyword.
-     - Doc comments ("//!") are tokens and bind to items, fields, methods,
-       "module" and "import". Attribute lists "$[ ... ]" bind to items,
-       fields and methods only. Neither docs nor attributes attach to "$if"
-       blocks, parameters or statements.
-
-   STILL OPEN (syntax only)
-
-   DEFERRED to semantic analysis (not needed for lexing or parsing)
-     - rune variable -> char conversion
-     - implicit numeric conversions, and what $truncate means
-     - float -> int behavior for NaN, infinity and out-of-range values
-     - which attribute names exist and what their arguments mean
-     - what range(start, stop, step) is, and how its element type relates to
-       the loop variable's declared type
-   ====================================================================== *)
 
 
 (* ======================================================================

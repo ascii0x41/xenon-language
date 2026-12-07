@@ -67,6 +67,7 @@ private:
     result::Result<ast::ExpressionPtr> parse_unary();
     result::Result<ast::ExpressionPtr> parse_power();
     result::Result<ast::ExpressionPtr> parse_postfix();
+    result::Result<ast::ExpressionPtr> parse_place();
     result::Result<ast::ExpressionPtr> parse_primary();
     result::Result<ast::ExpressionPtr> parse_array_lit();
     result::Result<ast::ExpressionPtr> parse_struct_lit(ast::PathPtr path, source::Span start);
@@ -76,6 +77,7 @@ private:
     result::Result<ast::BlockPtr> parse_block();
     result::Result<ast::StatementPtr> parse_stmt();
     result::Result<ast::StatementPtr> parse_var_decl(bool module_level = false);
+    result::Result<ast::StatementPtr> parse_top_var_decl();
     result::Result<ast::StatementPtr> parse_if_stmt();
     result::Result<ast::StatementPtr> parse_while_stmt();
     result::Result<ast::StatementPtr> parse_do_stmt();
