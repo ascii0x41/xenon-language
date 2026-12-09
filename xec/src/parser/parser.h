@@ -82,10 +82,12 @@ private:
     result::Result<ast::StatementPtr> parse_while_stmt();
     result::Result<ast::StatementPtr> parse_do_stmt();
     result::Result<ast::StatementPtr> parse_ct_if_stmt();
+    result::Result<ast::StatementPtr> parse_unsafe_block();
     result::Result<ast::ItemPtr> parse_item(ast::DocComments leading_docs = {});
     result::Result<ast::NodePtr> parse_import_decl();
     result::Result<ast::NodePtr> parse_module_decl();
     result::Result<ast::ItemPtr> parse_func_decl();
+    result::Result<ast::ItemPtr> parse_extern_decl();
     result::Result<ast::ItemPtr> parse_type_decl();
     result::Result<ast::ItemPtr> parse_impl_decl();
     result::Result<ast::FieldDeclPtr> parse_field_decl();

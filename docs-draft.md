@@ -44,20 +44,13 @@
   - `$epsilon(T)`: the gap between `1.0` and the next representable value (`f32`, `f64`).
   - These replace associated constants on primitive types, which do not exist: there is no `impl` on primitive types (see Types › `impl`).
 
-- [ ] Implicit conversions (this list is complete)
-  - `uN -> uM` and `iN -> iM` where M > N.
-  - `f32 -> f64`.
-  - `u8 -> usize`, `u16 -> usize`, `i8 -> isize`, `i16 -> isize`.
-  - `char -> rune`.
-  - Nothing else converts implicitly: no narrowing, no signedness change (even lossless ones such as `u8 -> i16`), no int-to-float, no float-to-int. `usize` and `isize` convert to nothing.
-  - Applied to initialisation, assignment, argument passing, `return`, and the operands of binary arithmetic and comparison. If one operand's type converts implicitly to the other's, it is converted; otherwise mismatched operand types are a compile error.
-  - There is no integer promotion: `u8 + u8` has type `u8`.
+- [ ] Implicit conversions: the complete list, where they apply, and how operand types are combined are in Conversions. Arithmetic does not promote: `u8 + u8` has type `u8`.
 
 - [ ] Literals: see Literals. With no expected type, integer literals are `i32`, float literals are `f64` and character literals are `rune`.
 
 - [ ] Integer arithmetic
   - Overflow, including `$min(iN) / -1`, is a program error. Debug builds panic. Release builds wrap (two's complement). A program whose result depends on release-mode wrapping is incorrect; use `$truncate` where wrapping is intended.
-  - Division truncates toward zero. `%mod` gives a remainder with the sign of the dividend; `%modulo` gives one with the sign of the divisor (see Expressions).
+  - Division truncates toward zero. The runtime functions `mod` and `modulo` provide remainders with the dividend/divisor sign rules (see Expressions).
   - Integer division and remainder by zero panic in every build mode.
 
 - [ ] Explicit conversions
@@ -65,7 +58,7 @@
   - `$saturate(T, x)`: value conversion that clamps to the target's range. NaN converts to 0.
   - `$truncate(T, x)`: integer conversion modulo 2^bits(T). Never panics.
   - `$bitcast(T, x)`: reinterprets bits. Sizes must match. Neither side may be `usize`, `isize` or a pointer; the target may not be `bool`, `char` or `rune`.
-  - `$cast` also converts between pointers and `usize` (see Memory › Pointer conversions).
+  - `$cast` also converts between pointers and `usize`, and between pointer types (see Conversions › Pointers).
   - If `x` is a constant expression, a cast that would panic is a compile error.
   - Intrinsic names start with a lower-case letter and are reserved. Constant names start with an upper-case letter, so the two never collide.
   - (Full conversion rules: see Conversions.)
@@ -125,8 +118,8 @@
     let auto :: k = 1 / 2;   // both literals default to i32: 0
     ```
 
-  - Write float values as float literals. `/`, `%mod` or `%modulo` with two unsuffixed integer literals that become a float type produces a warning suggesting `1.0 / 2.0`.
-  - This leniency is for literals only. A variable of integer type never converts to a float implicitly (see Primitives › Implicit conversions).
+  - Write float values as float literals. `/` with two unsuffixed integer literals that become a float type produces a warning suggesting `1.0 / 2.0`.
+  - This leniency is for literals only. A variable of integer type never converts to a float implicitly (see Conversions).
   - Provisional types never escape: after semantic analysis every expression has a concrete type.
   - The value must be representable in the resolved type, otherwise it is a compile error (`let u8 :: x = 300;`).
   - This is a deliberate exception to "explicit over implicit": a literal has no type of its own until its context gives it one.
@@ -187,9 +180,9 @@
   - an element of an array place (`a[i]`)
   - a dereferenced raw pointer (`*p`) or an indexed raw pointer (`p[i]`)
   - a reference, which as a place denotes its referent
-- [ ] Variables and parameters are immutable by default. A parameter is declared `type "::" (name | wildcard)`, e.g. `func scale(f64 :: x, f64 :: k)`. Parameter bindings cannot be declared mutable; use `&mut T` or `*mut T` for mutable access.
+- [ ] Variables and parameters are immutable by default. A parameter is declared `[ "mut" ] type "::" (name | wildcard)`, e.g. `func scale(mut f64 :: x, f64 :: k)`. A `mut` parameter is the callee's own copy: changing it does not affect the caller. A parameter of reference type cannot be `mut`.
 - [ ] A place is **mutable** if:
-  - it is a variable declared `mut`
+  - it is a variable or parameter declared `mut`
   - it is a field or element of a mutable place, or is reached through a `&mut T`
   - it is `*p` or `p[i]` where `p` has type `*mut T` (whether or not `p` itself is mutable)
 - [ ] Literals, temporaries and arithmetic results are not places.
@@ -234,17 +227,7 @@
 
 ### Pointer conversions
 
-- [ ] `$cast(*T, a)` / `$cast(*mut T, a)`: makes a pointer to address `a`.
-  - `a` must have type `usize`, so an unsuffixed literal is typed `usize`.
-  - Panics if `a` is not a multiple of `$alignof(T)`. For a constant `a` this is a compile error.
-  - The target's null address (see Null) gives a null pointer.
-- [ ] `$cast(usize, p)`: the address of `p`.
-- [ ] `$cast(*U, p)` / `$cast(*mut U, p)`: changes the pointee type.
-  - Same alignment check as above.
-  - Cannot gain mutability: `$cast(*mut U, p)` where `p` is a `*T` is a compile error.
-- [ ] `$bitcast`, `$saturate` and `$truncate` do not accept pointers.
-- [ ] None of these require `unsafe`; only dereferencing does.
-- [ ] Constants may have pointer types:
+- [ ] Casts between pointers, and between pointers and `usize`, are defined in Conversions › Pointers. Constants may have pointer types:
 
   ```
   const *mut u32 :: $UART_DATA = $cast(*mut u32, 0x4000_C000);
@@ -254,8 +237,8 @@
 
 - [ ] `*void` and `*mut void` point at memory of unknown type, for FFI and untyped buffers.
   - Cannot be dereferenced, indexed or used in arithmetic. `$sizeof(void)` is a compile error.
-  - Implicit: `*T -> *void` and `*mut T -> *mut void` (this gives up capability, so it follows the conversion rule).
-  - Back to a typed pointer only with `$cast(*T, p)` / `$cast(*mut T, p)`, which checks alignment. Cannot gain mutability.
+  - Implicit: `*T -> *void`, `*mut T -> *mut void` and `*mut T -> *void` (see Conversions › Implicit conversions).
+  - Back to a typed pointer only with `$cast(*T, p)` or `$cast(*mut T, p)`, which checks alignment. `$cast(*mut T, p)` needs `p` to be a `*mut void`: mutability is never gained (see Conversions › Pointers).
   - Comparison and `$cast(usize, p)` work as for other pointers.
 
 ### Volatile access
@@ -277,15 +260,24 @@
 
 ### Unsafe
 
-- [ ] These operations are allowed only inside an `unsafe { ... }` block:
+- [ ] The statement grammar represents an unsafe block as `unsafe block`:
+
+  ```xenon
+  unsafe {
+      // unsafe operations
+  }
+  ```
+
+  This syntax does not implement semantic memory-safety checking; that is a future compiler stage.
+- [ ] These operations are intended to require an unsafe block:
   - dereferencing a raw pointer (`*p`, `p[i]`), including `$ref(*p)` and `$ptr(*p)`
   - `$volatile_read` and `$volatile_write`
   - calling an `unsafe func` or an `extern` function (see Foreign functions)
 - [ ] Creating pointers, pointer arithmetic, pointer comparison and pointer conversions do not require `unsafe`.
 - [ ] An `unsafe` block is an ordinary block: it introduces a scope.
 - [ ] `unsafe` disables no checks. Bounds checks, overflow checks, null-dereference checks and cast checks all still apply.
-- [ ] `unsafe func` declares a function whose callers must uphold preconditions the compiler cannot check. Its documentation must state them.
-- [ ] The body of an `unsafe func` is not implicitly unsafe: unsafe operations inside it still need an `unsafe` block.
+- [ ] The separate `unsafe func` declaration form is not established by the 0.1.3 EBNF and must not be assumed until decided separately.
+- [ ] The body of an ordinary function is not implicitly unsafe: unsafe operations inside it still require an `unsafe` block.
 - [ ] An `unsafe` block that contains no unsafe operation produces a warning.
 
 ### Aliasing
@@ -295,11 +287,9 @@
   - Passing overlapping places in one call where at least one is `$ref(mut ...)` is a compile error when the compiler can see it, and undefined behaviour otherwise.
   - Raw pointers are exempt: a `*mut T` may alias anything.
 
-### Implicit conversions (this list is complete)
+### Implicit conversions
 
-- [ ] `&mut T -> &T`, `*mut T -> *T`, `nulltype -> *T` / `*mut T`.
-- [ ] Everything else is rejected, including reference to pointer, pointer to reference, gaining mutability, and `nulltype -> &T`.
-- [ ] Rule: a conversion may give up capability, never gain it.
+- [ ] The implicit conversions of references and pointers, and the rule that a conversion may give up a capability but never gain one, are in Conversions › Implicit conversions.
 
 ### Null
 
@@ -321,6 +311,139 @@
 
 ---
 
+## Conversions
+
+- [ ] A conversion turns a value of one type into a value of another type. There are two kinds:
+  - **implicit** conversions, which the compiler inserts. The list in this section is complete.
+  - **explicit** conversions, which the programmer writes with `$cast`, `$saturate`, `$truncate` or `$bitcast`.
+- [ ] A value never changes type in any other way. There is no integer promotion (`u8 + u8` has type `u8`), no conversion between numbers and `bool`, and no conversion of aggregates (`type`, arrays, `str`).
+
+### Implicit conversions
+
+- [ ] Where they apply: initialisation, assignment, argument passing, `return`, the elements of array and struct literals, the operands of binary operators, and the branches of `?:`. Wherever a value of type `T` is expected, a value of type `S` is accepted if `S` is `T`, or if `S -> T` is in the list below.
+- [ ] The complete list:
+
+  | Kind | From | To | Notes |
+  | --- | --- | --- | --- |
+  | Unsigned integers | `uN` | `uM`, where M > N | zero-extends |
+  | Signed integers | `iN` | `iM`, where M > N | sign-extends |
+  | Size types | `u8`, `u16` | `usize` | valid on every target |
+  | | `i8`, `i16` | `isize` | valid on every target |
+  | Floats | `f32` | `f64` | exact |
+  | Characters | `char` | `rune` | same code point |
+  | References | `&mut T` | `&T` | gives up mutability |
+  | Pointers | `*mut T` | `*T` | gives up mutability |
+  | | `*T` | `*void` | gives up the pointee type |
+  | | `*mut T` | `*mut void` | gives up the pointee type |
+  | | `*mut T` | `*void` | gives up both |
+  | Null | `nulltype` | `*T` or `*mut T` | never a reference |
+
+  `T` may be `void` in the pointer rows, so `*mut void -> *void` is in the list.
+- [ ] Nothing else converts implicitly. Among the things that are rejected:
+  - narrowing, and a change of signedness even when lossless (`u8 -> i16`)
+  - integer to float, and float to integer
+  - anything from `usize` or `isize`, whose width depends on the target
+  - `rune -> char`, `char` or `rune` to an integer, and `bool` to or from an integer
+  - `&T -> &mut T`, `*T -> *mut T` and `*void -> *T`
+  - reference to pointer, pointer to reference, `nulltype -> &T`, and pointer to `nulltype`
+- [ ] **The capability rule.** A pointer or reference has up to two capabilities: *mutability* (the pointee may be written) and, for pointers, *type* (the compiler knows what the pointee is). An implicit conversion may give up a capability but never gain one:
+
+  ```
+  *mut T  ──▶  *T
+     │          │
+     ▼          ▼
+  *mut void ─▶ *void
+  ```
+
+  Each arrow gives up one capability, and the diagonal `*mut T -> *void` gives up both. Nothing flows backwards: `*T -> *mut T` would gain mutability, and `*void -> *T` would gain a type. Both need an explicit cast (see Pointers), and the cast rules do not let mutability be gained either. `&mut T -> &T` follows the same rule. There are no `void` references.
+- [ ] **Common type.** A binary operator or `?:` first converts both operands to a common type:
+  - Numbers and characters: if one operand's type converts implicitly to the other's, the common type is the other's. Otherwise there is no common type, and it is a compile error. So `u8` with `u16` gives `u16`, `u8` with `usize` gives `usize` and `char` with `rune` gives `rune`, while `u8` with `i8`, `i32` with `f64` and `u32` with `usize` have none.
+  - Pointers: a common type exists only if both pointee types are the same or one of them is `void`. The common pointee is `void` if either is `void`, and the common pointer is mutable only if both are. So `*mut A` with `*A` gives `*A`, `*A` with `*void` gives `*void`, `*mut A` with `*mut void` gives `*mut void`, and `*A` with `*B` has none. To compare pointers to unrelated types, compare their addresses: `$cast(usize, a) == $cast(usize, b)`.
+  - `nullptr` with a pointer gives that pointer type.
+  - A reference operand is read first (see Memory › References), so only its referent's type matters.
+  - An unsuffixed literal takes the other operand's type before this rule applies (see Literals).
+- [ ] Reading a reference is not a conversion: where a `T` is expected, a `&T` or `&mut T` reads its referent (see Memory › References).
+- [ ] Overload resolution ranks implicit conversions (see Functions › Overloading).
+
+### Explicit conversions
+
+- [ ] There are four intrinsics. Each takes the target type first and the operand second:
+
+  | Intrinsic | Purpose | When the value does not fit |
+  | --- | --- | --- |
+  | `$cast(T, x)` | value conversion | panics |
+  | `$saturate(T, x)` | value conversion that clamps | clamps to the range of `T`; NaN becomes 0 |
+  | `$truncate(T, x)` | integer conversion modulo 2^bits(T) | discards the high bits; never panics |
+  | `$bitcast(T, x)` | bit reinterpretation | not applicable; the sizes must match |
+
+- [ ] Rules shared by all four:
+  - `x` is evaluated once, and the result is a value of type `T`.
+  - A combination that is not listed below is a compile error. The message names the intrinsics that do accept the pair, if there are any.
+  - Run-time panics happen in every build mode, inside `unsafe` or not.
+  - If `x` is a constant expression, the conversion happens at compile time, and one that would panic is a compile error. All four intrinsics are constant expressions when `x` is.
+  - Converting a value to its own type is allowed and does nothing.
+  - The operand has no expected type, so an unsuffixed literal takes its default type. `$cast(f32, 1)` converts an `i32`. `$cast(f64, 3_000_000_000)` is an error, because the literal does not fit in `i32`; write `3_000_000_000i64`. The one exception is `$cast(*T, a)` and `$cast(*mut T, a)`, whose operand is expected to be a `usize`.
+
+#### `$cast`
+
+- [ ] Allowed conversions:
+
+  | From | To | Rule |
+  | --- | --- | --- |
+  | integer | integer | Panics if the value is not representable in `T`. It never wraps; use `$truncate` for that. |
+  | integer | `f32`, `f64` | Rounds to nearest, ties to even. It cannot overflow, and losing precision is not an error. |
+  | integer | `char` | Panics outside 0 to 127. |
+  | integer | `rune` | Panics unless the value is a Unicode scalar value (so negative values, surrogates and values above U+10FFFF panic). |
+  | `f32`, `f64` | integer | Drops the fractional part, rounding toward zero. Panics if `x` is NaN or infinite, or if the result does not fit. |
+  | `f64` | `f32` | Rounds to nearest, ties to even. NaN and infinities stay as they are. Panics if a finite value rounds to infinity. |
+  | `f32` | `f64` | Exact. |
+  | `bool` | integer | 0 or 1. |
+  | `char`, `rune` | integer | The code point. Panics if it does not fit in `T`. |
+  | `rune` | `char` | Panics above 127. |
+  | `char` | `rune` | The same code point. (Also implicit.) |
+  | `usize`, pointer | pointer, `usize` | See Pointers. |
+
+- [ ] There is no integer to `bool` conversion; write `x != 0`. There is none from a float to `char`, `rune` or `bool`; go through an integer. For a rounding mode other than toward zero, round the float first.
+- [ ] A signalling NaN becomes a quiet NaN (see Primitives › Floats).
+
+#### `$saturate`
+
+- [ ] Allowed: integer to integer, float to integer, and float to float. Not integer to float, which cannot overflow (use `$cast`), and not `bool`, `char`, `rune` or pointers.
+- [ ] Integer to integer: clamps to `$min(T)` and `$max(T)`.
+- [ ] Float to integer: NaN becomes 0. Otherwise it drops the fractional part, rounding toward zero, and clamps. Infinities clamp to the matching bound.
+- [ ] `f64` to `f32`: a finite value that would round to infinity becomes `$max(f32)` or `-$max(f32)`. Infinities and NaN pass through. `f32` to `f64` is exact.
+- [ ] It never panics.
+
+#### `$truncate`
+
+- [ ] Allowed: integer to integer, including `usize` and `isize`. Not floats, `bool`, `char`, `rune` or pointers.
+- [ ] The result is the unique value of `T` that is congruent to `x` modulo 2^bits(T), where `x` is read as its mathematical value (signed or unsigned according to its type). So narrowing keeps the low bits, a conversion between equal widths changes the sign interpretation (`$truncate(u32, -1)` is `0xFFFF_FFFF`), and widening sign-extends a signed source and zero-extends an unsigned one.
+- [ ] It never panics. For `usize` and `isize`, bits(T) is the target's pointer width, so the result depends on the target.
+
+#### `$bitcast`
+
+- [ ] Reinterprets the bits of `x` as a `T` of the same size. A size mismatch is a compile error.
+- [ ] Allowed sources: the fixed-width integers, `f32`, `f64`, `bool`, `char` and `rune`. Allowed targets: the fixed-width integers, `f32` and `f64`. A `bool`, `char` or `rune` cannot be the target, because most bit patterns are not valid values of those types.
+- [ ] `usize`, `isize` and pointers are not allowed on either side, because their size depends on the target. Aggregates (`type`, arrays, `str`) are not supported in v0.1.
+- [ ] Sizes: 1 byte for `i8`, `u8`, `bool` and `char`; 2 for `i16` and `u16`; 4 for `i32`, `u32`, `f32` and `rune`; 8 for `i64`, `u64` and `f64`.
+- [ ] The bits are copied exactly, including the sign of `-0.0`, NaN payloads and the quiet bit. It never panics.
+
+#### Pointers
+
+- [ ] Pointers convert only with `$cast`. `$bitcast`, `$saturate` and `$truncate` do not accept them. No pointer conversion needs `unsafe`; only a dereference does.
+- [ ] `$cast(*T, a)` and `$cast(*mut T, a)`, where `a` is a `usize`: the pointer to address `a`.
+  - An unsuffixed literal `a` is typed `usize`.
+  - Panics if `a` is not a multiple of `$alignof(T)`. For a constant `a` this is a compile error. For `*void` and `*mut void` there is no alignment check.
+  - The target's null address gives a null pointer (see Memory › Null).
+- [ ] `$cast(usize, p)`: the address held by any raw pointer. A null pointer gives the target's null address.
+- [ ] `$cast(*U, p)` and `$cast(*mut U, p)`, where `p` is a raw pointer to anything, including `void`: the same address with a new pointee type, with the same alignment check.
+- [ ] **Mutability is never gained by a pointer-to-pointer cast.** `$cast(*mut U, p)` where `p` has type `*T` or `*void` is a compile error. Giving it up is allowed, so `$cast(*U, p)` accepts a `*mut T`.
+- [ ] The only way to get a `*mut` from a `*` is through the address: `$cast(*mut T, $cast(usize, p))`. This is deliberate. It is explicit, it is easy to find in a review, and it is the programmer's claim that writing through the pointer is valid.
+- [ ] A pointer and a reference do not convert into each other, implicitly or explicitly. `$ref(*p)` makes a reference from a pointer, and `$ptr(r)` makes a pointer from a reference (see Memory).
+- [ ] `$cast` between `usize` and pointers is a constant expression when its operand is one (see the `$UART_DATA` example in Memory › Pointer conversions).
+
+---
+
 ## Expressions
 
 - [ ] Every expression has a compile-time type and is either a place or a value (see Memory › Places).
@@ -335,16 +458,16 @@
   - `*`: raw-pointer dereference, inside `unsafe` only. `*r` on a reference is a type error.
   - `$ref` and `$ptr` are special forms, not operators (see Memory).
 
-- [ ] Arithmetic `+ - * /`, `%mod`, `%modulo`
-  - Both operands are converted to a common type using the implicit conversions (see Primitives). If there is none, it is a compile error, so mixed signedness and integer/float mixes are errors.
-  - `%mod` and `%modulo` are defined on integers and floats. They match Fortran's `MOD` and `MODULO`.
-    - `a %mod b` is the remainder of truncating division: `a - (a / b) * b`. It has the sign of `a`. `7 %mod -3` is `1`, `-7 %mod 3` is `-1`.
-    - `a %modulo b` is the remainder of floored division. It has the sign of `b`. `7 %modulo -3` is `-2`, `-7 %modulo 3` is `2`.
+- [ ] Arithmetic `+ - * /`. Remainder operations are runtime functions `mod(a, b)` and `modulo(a, b)`; `mod` and `modulo` are ordinary identifiers and are not language keywords.
+  - Both operands are converted to a common type using the implicit conversions (see Conversions › Common type). If there is none, it is a compile error, so mixed signedness and integer/float mixes are errors.
+  - `mod` and `modulo` are runtime-provided overloads for integers and floats. They match Fortran's `MOD` and `MODULO`.
+    - `mod(a, b)` is the remainder of truncating division: `a - (a / b) * b`. It has the sign of `a`. `mod(7, -3)` is `1`, `mod(-7, 3)` is `-1`.
+    - `modulo(a, b)` is the remainder of floored division. It has the sign of `b`. `modulo(7, -3)` is `-2`, `modulo(-7, 3)` is `2`.
     - For unsigned operands the two are identical.
-    - Integers: both panic when `b` is zero, in every build mode. `$min(iN) %mod -1` and `$min(iN) %modulo -1` are `0` and do not overflow.
-    - Floats, `%mod`: `a - trunc(a / b) * b`, computed exactly. The result is always representable, so it is identical on every target (the same as C's `fmod`). A zero result has the sign of `a`.
-    - Floats, `%modulo`: if `a %mod b` is non-zero and its sign differs from `b`'s, the result is `(a %mod b) + b`, rounded; otherwise it is `a %mod b`. Because of that rounding, a tiny `a` can produce `b` itself: `-1.0e-30 %modulo 1.0` is `1.0`.
-    - Floats, special cases: if `b` is zero, `a` is infinite, or either operand is NaN, the result is NaN (no panic). If `b` is infinite and `a` finite, `%mod` gives `a`; `%modulo` gives `a` when `a` is zero or has `b`'s sign, and `b` otherwise.
+    - Integers: both panic when `b` is zero, in every build mode. `mod($min(iN), -1)` and `modulo($min(iN), -1)` are `0` and do not overflow.
+    - Floats, `mod`: `a - trunc(a / b) * b`, computed exactly. The result is always representable, so it is identical on every target (the same as C's `fmod`). A zero result has the sign of `a`.
+    - Floats, `modulo`: if `mod(a, b)` is non-zero and its sign differs from `b`'s, the result is `mod(a, b) + b`, rounded; otherwise it is `mod(a, b)`. Because of that rounding, a tiny `a` can produce `b` itself: `modulo(-1.0e-30, 1.0)` is `1.0`.
+    - Floats, special cases: if `b` is zero, `a` is infinite, or either operand is NaN, the result is NaN (no panic). If `b` is infinite and `a` finite, `mod` gives `a`; `modulo` gives `a` when `a` is zero or has `b`'s sign, and `b` otherwise.
     - IEEE 754's own `remainder` operation (quotient rounded to nearest) is a third, different operation and is not an operator.
   - Integer overflow, division and division by zero: see Primitives › Integer arithmetic.
   - Arithmetic on pointers: see Memory › Pointer arithmetic.
@@ -365,7 +488,7 @@
   - A count that is negative or at least the bit width panics in every build mode. If the count is a constant, it is a compile error.
 
 - [ ] Equality `== !=`
-  - Defined on numeric types (common type), `char`, `rune`, `bool`, `str` (byte contents) and raw pointers (addresses; `*T`, `*mut T` and `*void` mix through the implicit conversions; `nullptr` is accepted).
+  - Defined on numeric types (common type), `char`, `rune`, `bool`, `str` (byte contents) and raw pointers (addresses; the operands are converted to a common pointer type, see Conversions › Common type; `nullptr` is accepted).
   - `char` compared with `rune` converts the `char` to `rune`.
   - References are read like any other operand, so `r1 == r2` compares the referents. To compare identity, use `$ptr(r1) == $ptr(r2)`.
   - Comparing a reference with `nullptr` is a compile error.
@@ -376,7 +499,7 @@
 
 - [ ] Logical `&& ||`: `bool` operands. The right operand is evaluated only when needed.
 
-- [ ] Assignment `= += -= *= /= %mod= %modulo= &= |= ^= <<= >>=`
+- [ ] Assignment `= += -= *= /= &= |= ^= <<= >>=`
   - The left side must be a mutable place. The right side must convert implicitly to the left side's type.
   - The result type is `void`, so `a = b = c` and `if a = b` are errors.
   - `a op= b` means `a = a op b`, with the place `a` evaluated once.
@@ -411,7 +534,7 @@
   | 9 | `&` | left |
   | 10 | `<< >>` | left |
   | 11 | `+ -` | left |
-  | 12 | `* / %mod %modulo` | left |
+  | 12 | `* /` | left |
   | 13 | unary `+ - ~ ! *` | prefix |
   | 14 | `**` | right |
   | 15 | postfix `[]`, `()`, `%` (member), `.` (associated function) | left |
@@ -419,7 +542,6 @@
   - Equality and ordering are non-associative: `a < b < c` and `a == b == c` are parse errors.
   - Bitwise operators bind tighter than equality, unlike C: `f & M == E` means `(f & M) == E`.
   - Lexer note: `**` in prefix position is two dereferences (`**p`), and in a type it is a pointer to a pointer (`**T`).
-  - Lexer note: `%mod` and `%modulo` are single tokens, so `mod` and `modulo` are reserved words and cannot be used as field or method names. Otherwise `a%mod` would be ambiguous.
 
 ---
 
@@ -493,16 +615,13 @@
   - A binding must be assigned as a whole before any field or element is written. Use a struct or array literal.
 
 - [ ] `static`
-  - `[pub] static [mut] T :: name = expr;`, inside `impl` blocks only.
-  - One instance for the whole program (static storage duration). Accessed as `%Type.name`.
-  - The initializer must be a constant expression (see `const`). It is evaluated at compile time; there is no lazy first-access evaluation.
-  - A static is a place. It is mutable only if declared `static mut`.
+  - Static declarations inside `impl` blocks are not settled in the 0.1.3 grammar and are not implemented here. Do not add syntax until a separate language-design decision defines it.
 
 - [ ] `const`
   - `[pub] const T :: $NAME = expr;`. The name is `$` followed by an upper-case letter.
   - Allowed wherever a declaration is allowed:
     - at module level (and in global-scope files): named `$NAME` inside the module, `path.$NAME` from another module
-    - inside an `impl` block: named `%Type.$NAME`
+    - `const` semantics inside an `impl` block are unresolved and are not established by 0.1.3; do not assume `%Type.$NAME` syntax.
     - inside a function body: visible from the declaration to the end of the block, like `let`
   - The type must be written explicitly; `auto` is not allowed. A reference type is not allowed.
   - There are no untyped constants: a constant always has its declared type, and follows the normal conversion rules wherever it is used. `let f32 :: x = $NaN;` is an error because `$NaN` is `f64`; use `$NaN32`.
@@ -567,11 +686,11 @@
   - Members of the type's own `impl` are reachable through a value of the type wherever that value is, subject to `pub`, without importing the type's module.
 
 - [ ] Methods
-  - Receiver forms: `self`, `&self`, `&mut self`. `*self` is not supported.
+  - Receiver forms: `self`, `mut self`, `&self`, `&mut self`. `*self` is not supported.
   - Called as `v%name(args)`. A `&self` or `&mut self` receiver is borrowed automatically. This is the only place a reference is created without `$ref`.
   - Overloading by receiver:
     - `&self` and `&mut self` are distinct signatures and may be overloaded.
-    - Mixing by-value (`self`) and reference (`&self`, `&mut self`) receivers under one method name on a type is an error, whatever the other parameters are. Several by-value overloads may coexist if their other parameters differ.
+    - Mixing by-value (`self`, `mut self`) and reference (`&self`, `&mut self`) receivers under one method name on a type is an error, whatever the other parameters are. Several by-value overloads may coexist if their other parameters differ.
     - `mut` on `self` is not part of the signature, as for ordinary parameters.
   - Choosing a receiver overload for a place receiver:
     - A mutable place tries the `&mut self` candidates first. If none is viable for the arguments, it falls back to `&self`.
@@ -591,7 +710,7 @@
 ## Functions
 
 - [ ] `[pub] func name(params) [-> T] { body }`, at module level. Members of `impl` blocks: see Types. There are no nested functions.
-  - Parameters: `T :: (name | wildcard)`. Parameter bindings are immutable; use `&mut T` or `*mut T` for mutable access.
+  - Parameters: `[mut] T :: (name | wildcard)`. Immutable by default. A `mut` parameter is a local copy and never affects the caller.
   - No return type means `void`. `-> void` is equivalent.
   - `pub` makes the function visible to other modules.
 
@@ -610,9 +729,9 @@
   - `&T`, `&mut T`, `*T` and `*mut T` are distinct types for overloading.
   - `extern` functions cannot be overloaded (each is one linker symbol).
   - Resolution:
-    1. **Viable candidates:** same name (and owning type), same number of parameters, and every argument converts to its parameter using only implicit conversions (see Primitives and Memory).
+    1. **Viable candidates:** same name (and owning type), same number of parameters, and every argument converts to its parameter using only implicit conversions (see Conversions).
     2. **Literals:** an unsuffixed literal (including `-literal`) may take a candidate parameter's type when the Literals rules allow it. That counts as an exact match. A candidate whose parameter the literal cannot take is not viable.
-    3. **Conversion rank, per argument:** exact is best. A widening is ranked by its number of width doublings (`u8 -> u16` is 1, `u8 -> u32` is 2, `f32 -> f64` is 1); fewer is better. A widening to `usize` or `isize` is incomparable with a widening to any other type, because its width depends on the target; exact still beats it. All other implicit conversions (`char -> rune`, `&mut T -> &T`, `*mut T -> *T`, `*T -> *void`, `nullptr` to a pointer) rank below exact.
+    3. **Conversion rank, per argument:** exact is best. A widening is ranked by its number of width doublings (`u8 -> u16` is 1, `u8 -> u32` is 2, `f32 -> f64` is 1); fewer is better. A widening to `usize` or `isize` is incomparable with a widening to any other type, because its width depends on the target; exact still beats it. All other implicit conversions (`char -> rune`, `&mut T -> &T`, `nullptr` to a pointer, and the pointer conversions) rank below exact. Pointer conversions are ranked by what they give up (see Conversions › Implicit conversions): one that gives up a strict subset of another's capabilities is better. For an argument of type `*mut T`, `*T` beats `*void`, while `*T` and `*mut void` are incomparable.
     4. **Dominance, not scoring:** candidate A beats B if A's conversion is no worse than B's for every argument and strictly better for at least one. The chosen candidate must beat every other viable candidate. Ranks are never added up.
     5. **Ties are ambiguous:** if no candidate beats all the others, it is an ambiguity error. Declaration order is never used.
     6. **Defaulting last:** only when step 5 is ambiguous and the tied candidates give unsuffixed literals different types, keep the tied candidates in which every unsuffixed literal has its default type (`i32`, `f64`, `rune`). An unsuffixed integer literal that every tied candidate gives a float type defaults to `f64` instead of `i32`. If exactly one candidate remains, it is chosen; otherwise it is an ambiguity error.
@@ -674,16 +793,16 @@
 
 ### Paths
 
-- [ ] `.` separates module path segments and reaches module/type items: `math.add`, `physics.$K_E`, `geometry.%Point`.
-- [ ] `.` reaches modules and a type's static members: `%Counter.total`, `geometry.%Point.origin()`, `%Vector2.$ZERO`.
-- [ ] An unqualified name is resolved through the current scope, module and global scope; there is no `::` path root.
+- [ ] `.` separates module path segments and the item: `math.add`, `physics.$K_E`, `geometry.%Point`.
+- [ ] `.` reaches modules and type static members: `%Counter.total`, `geometry.%Point.origin()`, `%Vector2.$ZERO`.
+- [ ] Global-scope items are reached by ordinary lookup; the EBNF has no leading `::` global-root syntax. `::` is reserved for declaration type/name separation.
 - [ ] Sigils keep paths unambiguous: `$` marks constants and intrinsics, `%` marks types, and plain identifiers are modules, functions and variables.
 
 ### Name lookup
 
 - [ ] An unqualified name is looked up in the local scopes from innermost outward, then in the current module, then in the global scope.
 - [ ] Imported modules are never searched. Their items always need a full path.
-- [ ] The first scope that declares the name wins, together with all its overloads. Declarations of the same name in outer scopes are hidden, not merged: a module function `say(i32)` hides the global `say(str)`.
+- [ ] The first scope that declares the name wins, together with all its overloads. Declarations of the same name in outer scopes are hidden, not merged: a module function `say(i32)` hides the global `say(str)`, so write the explicitly scoped name only if a future global-scope rule provides that syntax.
 - [ ] An unresolved name is a compile error.
 
 ### Global scope
@@ -709,7 +828,6 @@
 
   func main() -> i32 {
       say("Ping");     // ordinary lookup reaches the global scope
-      say("Pong");
       return 0;
   }
   ```
@@ -723,7 +841,8 @@
 
 ### Constructors that protect invariants
 
-- [ ] A type with a private field can only be built by a struct literal inside its own module. A `pub static func` constructor is then the only way in, so it can enforce the type's invariants:
+- [ ] A type with a private field can only be built by a struct literal inside its own module.
+  Static function syntax and static/const semantics inside `impl` blocks are not decided for 0.1.3, so no constructor declaration is specified here.
 
   ```
   module verification.age;
@@ -732,18 +851,7 @@
       u8 :: years;   // private
   }
 
-  impl %Age {
-      pub static func init(u8 :: years) -> %Age {
-          return %Age { years: years > 150 ? 150 : years };
-      }
-
-      pub func value(&self) -> u8 {
-          return self%years;
-      }
-  }
   ```
-
-  In another module, `verification.age.%Age.init(42)` is valid and `verification.age.%Age { years: 200 }` is a compile error.
 
 ---
 
@@ -801,6 +909,14 @@
 
 ## Foreign functions
 
+- [ ] Extern declarations are established at the grammar level with this syntax:
+
+  ```xenon
+  extern func c_malloc(usize :: size) -> *mut void;
+  pub extern func c_free(*mut void :: ptr);
+  ```
+
+  An extern declaration has a signature and no Xenon body. This repository stage implements only its lexer/parser representation; ABI validation, C linking, and FFI semantics are not implemented.
 - [ ] `extern func name(params) [-> T];` declares a function implemented outside Xenon. It has no body and uses the target's C calling convention.
   - `$[link_name("symbol")]` sets the linker symbol. Without it, the symbol is the declared name.
   - Calling an `extern` function requires `unsafe`: the compiler cannot check what it does.
@@ -894,7 +1010,7 @@
   ```
 
   ```c
-  // C
+  /* C */
   void xenon__panic(const uint8_t *bytes, size_t length);
   ```
 
@@ -916,6 +1032,23 @@
   - **`print(str)`:** writes the string's bytes to standard output, unchanged. No newline is added.
   - **`println(str)`:** `print`, followed by `"\n"`. The newline is always `\n`, on every target.
 - [ ] The runtime has no `pow`: use `**`.
+
+### Exit status
+
+- [ ] The exit status is the Xenon Exit Code Standard. It is the same on every target.
+
+  | Status | Meaning |
+  | --- | --- |
+  | `0` | Success. `main` returned `void` or `0`. |
+  | `1` to `100` | Defined by the program. |
+  | `101` | Panic. |
+  | `102` to `125` | Unassigned. Reserved for the runtime, and not given a meaning in v0.1. |
+  | `126` to `255` | Not assigned by Xenon. Operating systems and shells use them (126 and 127 for "cannot run" and "not found", 128 + n for death by signal). A program may exit with them. |
+
+- [ ] A program may exit with any status in `0` to `255`, including `101`. The runtime does not stop a program from exiting with a status that is also a panic status, so an exit status of 101 does not prove that a panic occurred.
+- [ ] Panic: every panic the language or the runtime raises ends the process with status 101. That covers `panic`, a failed `assert`, integer overflow in a debug build, failed bounds, null, alignment and cast checks, and an out-of-range exit status.
+- [ ] Range: POSIX keeps only the low 8 bits of an exit status, so `256` would arrive as `0`, which is success. A status outside `0` to `255` is therefore a panic, and so is a negative one. This applies to `exit` and to the value `main` returns, on every target, including those whose operating system accepts wider values.
+- [ ] Signals and crashes: a status above 128 that comes from a signal is the operating system's, not Xenon's. A conforming program should not crash this way, because the language checks null dereferences and bounds itself.
 
 ---
 
@@ -958,6 +1091,7 @@
 - [ ] `xec` finds the installation from its own location: the installation directory is the parent of the directory that contains `xec`. The installation can therefore be moved or copied without reconfiguring anything.
 - [ ] Every environment directory has the same four fixed file names: `environment.toml`, `runtime.xe`, `libruntime.c` and `libruntime.h`.
 - [ ] `stdlib/` holds one directory per standard-library module (see Modules › Discovery). It is empty in v0.1.
+- [ ] The Xenon 0.1.3 standard library is empty. Runtime-provided functions are separate from standard-library modules and must not be presented as stdlib modules.
 
 ### Configuration (`config/config.toml`)
 
@@ -995,7 +1129,15 @@
   required_functions = [
       "main.main(usize, **u8) -> i32 | void",
   ]
-  required_hooks = ["xenon__panic", "xenon__exit", "xenon__print"]
+  required_hooks = [
+    "xenon__panic",
+    "xenon__exit",
+    "xenon__print",
+    "xenon__sqrt",
+    "xenon__sqrtf",
+    "xenon__exp",
+    "xenon__expf",
+  ]
   ```
 
   - `required_functions`: signatures in Xenon syntax. `|` in the return position lists the accepted return types. The matching rules are in Functions › Required functions.
@@ -1013,7 +1155,7 @@
   | `null_address` | yes | The address of a null pointer (see Memory › Null). |
   | `environment` | yes | The environment this target belongs to. v0.1: `"hosted"`. |
   | `cpu` | no | The CPU model, selecting the instruction set. |
-  | `entry_arguments` | no | Default `true`. When `false`, the target passes no program arguments and the entry is `main.main() -> i32 or void`. |
+  | `entry_arguments` | no | Default `true`. When `false`, the target passes no program arguments and the entry is `main.main() -> i32 | void`. |
 
 - [ ] Floating point is not configurable. Every target provides IEEE 754 binary32 and binary64 with the semantics in Primitives, and a project cannot change that.
 

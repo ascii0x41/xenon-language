@@ -7,6 +7,8 @@ project(
     LANGUAGES CXX
 )
 
+include(GNUInstallDirs)
+
 # ==================================================
 # Options
 # ==================================================
@@ -15,7 +17,6 @@ option(ENABLE_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(XENON_BUILD_TOOLS "Build Xenon development tools and smoke tests" OFF)
 
-set(DEFAULT_TARGET "unknown" CACHE STRING "Default Xenon target")
 set(XEC_VERSION "${PROJECT_VERSION}" CACHE STRING "Xenon compiler version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -133,8 +134,6 @@ target_include_directories(xec PRIVATE
 
 target_compile_definitions(xec PRIVATE
     XEC_VERSION="${XEC_VERSION}"
-    DEFAULT_TARGET="${DEFAULT_TARGET}"
-    DEFAULT_HOME="${CMAKE_INSTALL_PREFIX}/share/xenon"
 )
 
 target_link_libraries(xec PRIVATE
@@ -198,10 +197,23 @@ if(XENON_BUILD_TOOLS)
     # ==================================================
     
     enable_testing()
-    
-    # Add actual tests here using add_test().
-    # Example:
-    # add_test(NAME xenon-ast COMMAND xenon-ast)
+
+    add_executable(xec-config-tests
+        xec/tests/config_tests.cpp
+        xec/src/common/config/config_resolver.cpp
+        xec/src/common/config/environment.cpp
+        xec/src/common/config/project_config.cpp
+        xec/src/common/config/toolchain_config.cpp
+        xec/src/common/installation/installation_paths.cpp
+    )
+    target_include_directories(xec-config-tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    target_link_libraries(xec-config-tests PRIVATE
+        tomlplusplus::tomlplusplus
+    )
+    xenon_configure_target(xec-config-tests)
+    add_test(NAME xec-config-tests COMMAND xec-config-tests)
 endif()
 
 # ==================================================
@@ -211,7 +223,6 @@ endif()
 message(STATUS "")
 message(STATUS "========== Xenon Configuration ==========")
 message(STATUS "Version:          ${XEC_VERSION}")
-message(STATUS "Default target:   ${DEFAULT_TARGET}")
 message(STATUS "C++ standard:     C++20")
 message(STATUS "Sanitizers:       ${ENABLE_ASAN}")
 message(STATUS "Warnings as errors: ${WARNINGS_AS_ERRORS}")

@@ -27,6 +27,8 @@ namespace xenon::lexer {
         {"return", TokenKind::RETURN},
         {"break", TokenKind::BREAK},
         {"continue", TokenKind::CONTINUE},
+        {"unsafe", TokenKind::Unsafe},
+        {"extern", TokenKind::Extern},
         {"import", TokenKind::IMPORT},
         {"module", TokenKind::MODULE},
         {"use", TokenKind::USE},

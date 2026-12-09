@@ -23,9 +23,9 @@ namespace xenon::compiler {
 
     std::vector<parser::ParserOutput> Compiler::parse_sources() {
         std::vector<parser::ParserOutput> results;
-        results.reserve(config_.source_files.size());
+        results.reserve(config_.project.source_files.size());
 
-        for (const std::filesystem::path& source_path : config_.source_files) {
+        for (const std::filesystem::path& source_path : config_.project.source_files) {
             results.push_back(parse_source(source_path));
         }
 

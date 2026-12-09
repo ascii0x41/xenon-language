@@ -16,9 +16,9 @@ namespace xenon::ast {
         IntLit, FloatLit, StrLit, RuneLit, BoolLit, NullptrLit, NameRef, SelfExpr,
         ParenExpr, UnaryExpr, BinaryExpr, CondExpr, CallExpr, FieldExpr, IndexExpr,
         ArrayLit, StructLit, SizeofExpr, AlignofExpr, NumericLimitExpr, CastExpr, RefExpr, PtrExpr,
-        Block, ExprStmt, VarDecl, AssignStmt, IncDecStmt, ReturnStmt, BreakStmt,
+        Block, UnsafeBlock, ExprStmt, VarDecl, AssignStmt, IncDecStmt, ReturnStmt, BreakStmt,
         ContinueStmt, IfStmt, WhileStmt, DoWhileStmt, DoStmt, CtIfStmt,
-        SourceFile, ModuleDecl, ImportDecl, TypeDecl, FieldDecl, ImplDecl, FuncDecl,
+        SourceFile, ModuleDecl, ImportDecl, TypeDecl, FieldDecl, ImplDecl, FuncDecl, ExternDecl,
         Param, SelfParam, MethodDecl, CtIfItem, CtIfField, CtIfMember, ErrorExpr, ErrorStmt,
         ErrorItem, ErrorType
     };
@@ -84,6 +84,7 @@ namespace xenon::ast {
             case Kind::RefExpr: return "RefExpr";
             case Kind::PtrExpr: return "PtrExpr";
             case Kind::Block: return "Block";
+            case Kind::UnsafeBlock: return "UnsafeBlock";
             case Kind::ExprStmt: return "ExprStmt";
             case Kind::VarDecl: return "VarDecl";
             case Kind::AssignStmt: return "AssignStmt";
@@ -103,6 +104,7 @@ namespace xenon::ast {
             case Kind::FieldDecl: return "FieldDecl";
             case Kind::ImplDecl: return "ImplDecl";
             case Kind::FuncDecl: return "FuncDecl";
+            case Kind::ExternDecl: return "ExternDecl";
             case Kind::Param: return "Param";
             case Kind::SelfParam: return "SelfParam";
             case Kind::MethodDecl: return "MethodDecl";
@@ -428,6 +430,11 @@ namespace xenon::ast {
         Block(source::Span span, std::vector<StatementPtr> values = {})
             : Node(Kind::Block, span), statements(std::move(values)) {}
     };
+    struct UnsafeBlock final : Node {
+        std::unique_ptr<Block> body;
+        UnsafeBlock(source::Span span, std::unique_ptr<Block> block)
+            : Node(Kind::UnsafeBlock, span), body(std::move(block)) {}
+    };
     struct ExprStmt final : Node {
         ExpressionPtr expression;
         ExprStmt(source::Span span, ExpressionPtr value) : Node(Kind::ExprStmt, span), expression(std::move(value)) {}
@@ -576,6 +583,20 @@ namespace xenon::ast {
               parameters(std::move(params)), return_type(std::move(result)), body(std::move(function_body)),
               doc_comments(std::move(docs)), attributes(std::move(attrs)) {}
     };
+    struct ExternDecl final : Node {
+        bool is_public;
+        source::Span name;
+        std::vector<NodePtr> parameters;
+        TypePtr return_type;
+        DocComments doc_comments;
+        AttributeLists attributes;
+        ExternDecl(source::Span span, bool is_pub, source::Span function_name,
+                   std::vector<NodePtr> params = {}, TypePtr result = nullptr,
+                   DocComments docs = {}, AttributeLists attrs = {})
+            : Node(Kind::ExternDecl, span), is_public(is_pub), name(function_name),
+              parameters(std::move(params)), return_type(std::move(result)),
+              doc_comments(std::move(docs)), attributes(std::move(attrs)) {}
+    };
     struct Param final : Node {
         TypePtr type;
         DeclNamePtr name;
@@ -680,6 +701,7 @@ namespace xenon::ast {
     XENON_AST_FACTORY(RefExpr)
     XENON_AST_FACTORY(PtrExpr)
     XENON_AST_FACTORY(Block)
+    XENON_AST_FACTORY(UnsafeBlock)
     XENON_AST_FACTORY(ExprStmt)
     XENON_AST_FACTORY(VarDecl)
     XENON_AST_FACTORY(AssignStmt)
@@ -699,6 +721,7 @@ namespace xenon::ast {
     XENON_AST_FACTORY(FieldDecl)
     XENON_AST_FACTORY(ImplDecl)
     XENON_AST_FACTORY(FuncDecl)
+    XENON_AST_FACTORY(ExternDecl)
     XENON_AST_FACTORY(Param)
     XENON_AST_FACTORY(SelfParam)
     XENON_AST_FACTORY(MethodDecl)

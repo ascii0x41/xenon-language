@@ -56,6 +56,7 @@ const std::unordered_map<std::string_view, TokenKind> keywords = {
  {"return",TokenKind::Return},{"if",TokenKind::If},{"else",TokenKind::Else},
  {"while",TokenKind::While},{"do",TokenKind::Do},{"in",TokenKind::In},
  {"break",TokenKind::Break},{"continue",TokenKind::Continue},
+ {"unsafe",TokenKind::Unsafe},{"extern",TokenKind::Extern},
  {"true",TokenKind::True},{"false",TokenKind::False},{"nullptr",TokenKind::Nullptr}
 };
 

@@ -17,8 +17,7 @@ Build a Xenon project (default: .).
 Options:
     -h, --help            Show help for build
     --version             Show compiler version
-    --target <name>       Select an environment target
-    --environment <name>  Select an environment
+    --target <name>       Select a toolchain target or project target file
     --optimisation <mode> debug or release
     -o, --output <path>   Override the build output path
     --show-ast            Print parsed source ASTs as YAML
@@ -34,8 +33,7 @@ Parse and resolve a Xenon project without linking (default: .).
 Options:
     -h, --help            Show help for check
     --version             Show compiler version
-    --target <name>       Select an environment target
-    --environment <name>  Select an environment
+    --target <name>       Select a toolchain target or project target file
     --optimisation <mode> debug or release
     -o, --output <path>   Override the build output path
     --show-ast            Print parsed source ASTs as YAML
@@ -67,8 +65,7 @@ Commands:
 Options:
   -h, --help            Show this help message
   --version             Show compiler version
-  --target <name>       Select an environment target
-  --environment <name>  Select an environment
+  --target <name>       Select a toolchain target or project target file
   --optimisation <mode> debug or release
   -o, --output <path>   Override the build output path
 )";

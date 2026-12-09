@@ -1,0 +1,34 @@
+# Xenon toolchain configuration.
+# xec reads this file from <installation>/config/config.toml.
+
+[toolchain]
+# Toolchain version, in major.minor.patch form.
+version = "0.1.0"
+
+# Target properties:
+# - llvm_triple: required LLVM target triple.
+# - pointer_width: required pointer width, 16, 32, or 64 bits.
+# - null_address: required address representing a null pointer.
+# - environment: required environment directory name.
+# - cpu: optional CPU model; omitted by the hosted targets above.
+# - entry_arguments: optional; defaults to true. false supplies no argv to main.
+
+# Each [targets.<name>] table defines a compilation target.
+# build.target in xenon.toml uses the table name, for example "x86_64-linux".
+[targets.x86_64-linux]
+# LLVM target triple for code generation.
+llvm_triple = "x86_64-unknown-linux-gnu"
+# Width in bits of usize, isize, references, and raw pointers.
+pointer_width = 64
+# Address stored in a null raw pointer.
+null_address = 0
+# Environment directory under <installation>/environments.
+environment = "hosted"
+
+[targets.x86_64-windows]
+llvm_triple = "x86_64-pc-windows-msvc"
+pointer_width = 64
+null_address = 0
+environment = "hosted"
+# When false, the target does not pass process arguments to main.main.
+entry_arguments = false

@@ -28,8 +28,13 @@ __pycache__/
 venv/
 examples/
 docs/compiler
+!docs/compiler/
+docs/compiler/*
+!docs/compiler/xenon-toml.md
+!docs/compiler/cli.md
 *.old
 .clangd
 .github/
 build-installer/
 .litmus/
+*.ll

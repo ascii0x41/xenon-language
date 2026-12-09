@@ -18,6 +18,11 @@
       "tags": ["parser", "calls"]
     },
     {
+      "name": "parser.unsafe_blocks_and_extern_declarations",
+      "file": "tests/parser_unsafe_extern.xe",
+      "tags": ["parser", "unsafe", "extern", "runtime-functions"]
+    },
+    {
       "name": "lexer.shared_string_and_rune_escapes",
       "file": "tests/lexer_literal_escapes.xe",
       "tags": ["lexer", "literals"]

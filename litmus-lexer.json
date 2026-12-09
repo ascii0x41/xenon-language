@@ -9,6 +9,12 @@
       "tags": ["lexer", "keywords"]
     },
     {
+      "name": "lexer.mod_and_modulo_are_identifiers",
+      "file": "tests/parser_unsafe_extern.xe",
+      "stdout_contains": ["Identifier \"mod\"", "Identifier \"modulo\""],
+      "tags": ["lexer", "runtime-functions"]
+    },
+    {
       "name": "lexer.rejects_misplaced_numeric_separators",
       "file": "tests/lexer_invalid_numeric_separators.xe",
       "expected": "failure",

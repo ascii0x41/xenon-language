@@ -17,7 +17,6 @@
 #include <filesystem>
 #include <format>
 #include <initializer_list>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -181,21 +180,6 @@ namespace xenon::config::detail {
                                                    qualified(context, key), type_name(element)));
             }
             out.push_back(value->get());
-        }
-        return out;
-    }
-
-    // A table whose values must all be booleans (capabilities).
-    inline std::map<std::string, bool> read_bool_table(const toml::table& table, const fs::path& file,
-                                                       std::string_view context) {
-        std::map<std::string, bool> out;
-        for (auto&& [key, value] : table) {
-            const auto* flag = value.as_boolean();
-            if (flag == nullptr) {
-                fail_at(file, value, std::format("'{}' must be true or false, found {}",
-                                                 qualified(context, key.str()), type_name(value)));
-            }
-            out[std::string(key.str())] = flag->get();
         }
         return out;
     }

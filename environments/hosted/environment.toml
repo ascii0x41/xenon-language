@@ -1,0 +1,15 @@
+name = "hosted"
+
+required_functions = [
+    "main.main(usize, **u8) -> i32 | void",
+]
+
+required_hooks = [
+    "xenon__panic",
+    "xenon__exit",
+    "xenon__print",
+    "xenon__sqrt",
+    "xenon__sqrtf",
+    "xenon__exp",
+    "xenon__expf",
+]

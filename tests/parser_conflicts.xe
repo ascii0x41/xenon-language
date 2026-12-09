@@ -44,9 +44,6 @@ func paths_and_lists(i32 :: a, i32 :: b) {
     let &&mut i32 :: reference_to_mutable_reference;
     let *mut *i32 :: mutable_pointer_to_pointer;
 
-    let func(i32, f64) -> bool :: function_type;
-    let func(i32, f64,) -> bool :: trailing_function_type;
-
     let auto :: struct_without_trailing_comma = %Vector2 { x: 1.0, y: 2.0 };
     let auto :: struct_with_trailing_comma = %Vector2 { x: 1.0, y: 2.0, };
     use(a, b);

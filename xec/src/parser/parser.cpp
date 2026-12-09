@@ -1088,6 +1088,15 @@ result::Result<ast::StatementPtr> Parser::parse_ct_if_stmt() {
     return ast::StatementPtr(std::move(ct));
 }
 
+result::Result<ast::StatementPtr> Parser::parse_unsafe_block() {
+    source::Span start = advance().span;
+    auto body = parse_block();
+    if (!body) return body.error();
+    ast::UnsafeBlockPtr result = ast::make_UnsafeBlock(
+        span_from(start, body.value()->span), std::move(body.value()));
+    return ast::StatementPtr(std::move(result));
+}
+
 result::Result<ast::StatementPtr> Parser::parse_stmt() {
     source::Span start = peek().span;
     if (check(lexer::TokenKind::Let) || check(lexer::TokenKind::Static) || check(lexer::TokenKind::Const))
@@ -1120,6 +1129,7 @@ result::Result<ast::StatementPtr> Parser::parse_stmt() {
     if (check(lexer::TokenKind::While)) return parse_while_stmt();
     if (check(lexer::TokenKind::Do)) return parse_do_stmt();
     if (check(lexer::TokenKind::CtIf)) return parse_ct_if_stmt();
+    if (check(lexer::TokenKind::Unsafe)) return parse_unsafe_block();
     if (check(lexer::TokenKind::LBrace)) {
         auto block = parse_block();
         if (!block) return block.error();
@@ -1265,6 +1275,42 @@ result::Result<ast::NodePtr> Parser::parse_import_decl() {
     return result;
 }
 
+result::Result<ast::ItemPtr> Parser::parse_extern_decl() {
+    source::Span start = peek().span;
+    if (!match(lexer::TokenKind::Extern))
+        return diagnostics::Diagnostic{diagnostics::Severity::error, "expected 'extern'", peek().span};
+    if (!match(lexer::TokenKind::Func))
+        return diagnostics::Diagnostic{diagnostics::Severity::error, "expected 'func' after 'extern'", peek().span};
+    if (!check(lexer::TokenKind::Identifier))
+        return diagnostics::Diagnostic{diagnostics::Severity::error, "expected extern function name", peek().span};
+    source::Span name = advance().span;
+    if (!match(lexer::TokenKind::LParen))
+        return diagnostics::Diagnostic{diagnostics::Severity::error, "unterminated extern parameter list", peek().span};
+    std::vector<ast::NodePtr> params;
+    if (!check(lexer::TokenKind::RParen)) {
+        while (true) {
+            auto param = parse_param();
+            if (!param) return param.error();
+            params.push_back(std::move(param.value()));
+            if (!match(lexer::TokenKind::Comma) || check(lexer::TokenKind::RParen)) break;
+        }
+    }
+    if (!match(lexer::TokenKind::RParen))
+        return diagnostics::Diagnostic{diagnostics::Severity::error, "unterminated extern parameter list", peek().span};
+    ast::TypePtr ret;
+    if (match(lexer::TokenKind::Arrow)) {
+        auto parsed = parse_type();
+        if (!parsed) return parsed.error();
+        ret = std::move(parsed.value());
+    }
+    if (!match(lexer::TokenKind::Semicolon))
+        return diagnostics::Diagnostic{diagnostics::Severity::error,
+            "expected ';' after extern function signature", peek().span};
+    ast::ItemPtr result = ast::make_ExternDecl(
+        span_from(start, previous_span()), false, name, std::move(params), std::move(ret));
+    return result;
+}
+
 result::Result<ast::ItemPtr> Parser::parse_func_decl() {
     source::Span start = peek().span;
     bool pub = match(lexer::TokenKind::Pub);
@@ -1319,9 +1365,8 @@ result::Result<ast::ItemPtr> Parser::parse_func_decl() {
         if (!parsed) return parsed.error();
         body = std::move(parsed.value());
     } else {
-        if (!match(lexer::TokenKind::Semicolon))
-            return diagnostics::Diagnostic{diagnostics::Severity::error,
-                "expected '{' or ';' after function signature", peek().span};
+        return diagnostics::Diagnostic{diagnostics::Severity::error,
+            "expected '{' after ordinary function signature", peek().span};
     }
     source::Span end = body ? body->span : previous_span();
     ast::ItemPtr result;
@@ -1554,6 +1599,10 @@ result::Result<ast::ItemPtr> Parser::parse_item(ast::DocComments leading_docs) {
         auto parsed = parse_func_decl();
         if (!parsed) return parsed.error();
         item = std::move(parsed.value());
+    } else if (check(lexer::TokenKind::Extern)) {
+        auto parsed = parse_extern_decl();
+        if (!parsed) return parsed.error();
+        item = std::move(parsed.value());
     } else if (check(lexer::TokenKind::Type)) {
         auto parsed = parse_type_decl();
         if (!parsed) return parsed.error();
@@ -1589,16 +1638,19 @@ result::Result<ast::ItemPtr> Parser::parse_item(ast::DocComments leading_docs) {
 
     if (pub) {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).is_public = true;
+        if (item->kind == ast::Kind::ExternDecl) static_cast<ast::ExternDecl&>(*item).is_public = true;
         if (item->kind == ast::Kind::TypeDecl) static_cast<ast::TypeDecl&>(*item).is_public = true;
     }
     if (!docs.empty()) {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).doc_comments = std::move(docs);
+        else if (item->kind == ast::Kind::ExternDecl) static_cast<ast::ExternDecl&>(*item).doc_comments = std::move(docs);
         else if (item->kind == ast::Kind::TypeDecl) static_cast<ast::TypeDecl&>(*item).doc_comments = std::move(docs);
         else if (item->kind == ast::Kind::ImplDecl) static_cast<ast::ImplDecl&>(*item).doc_comments = std::move(docs);
         else if (item->kind == ast::Kind::VarDecl) static_cast<ast::VarDecl&>(*item).doc_comments = std::move(docs);
     }
     if (!attrs.empty()) {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).attributes = std::move(attrs);
+        else if (item->kind == ast::Kind::ExternDecl) static_cast<ast::ExternDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::TypeDecl) static_cast<ast::TypeDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::ImplDecl) static_cast<ast::ImplDecl&>(*item).attributes = std::move(attrs);
         else if (item->kind == ast::Kind::VarDecl) static_cast<ast::VarDecl&>(*item).attributes = std::move(attrs);

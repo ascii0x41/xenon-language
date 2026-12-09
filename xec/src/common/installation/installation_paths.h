@@ -9,14 +9,16 @@ namespace xenon::installation {
 struct InstallationPaths {
     fs::path executable;
     fs::path root;
+    fs::path config;
     fs::path environments;
     fs::path stdlib;
 
     static InstallationPaths discover();
+    static InstallationPaths from_executable_path(const fs::path& executable);
+    static InstallationPaths discover_for_testing(const fs::path& installation_root);
 
 private:
     static fs::path find_executable();
-    static bool is_valid_root(const fs::path& path);
 };
 
 inline const InstallationPaths& g_installation_paths() {

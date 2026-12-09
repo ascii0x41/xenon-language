@@ -1,0 +1,2 @@
+#[inline]
+func legacy() {}

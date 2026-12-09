@@ -72,7 +72,7 @@ attr_open    = "$[" ;
 keyword     = "module" | "import" | "type" | "impl" | "func" | "let" | "static" | "const"
             | "mut" | "auto" | "pub" | "self" | "return"
             | "if" | "else" | "while" | "do" | "in" | "break" | "continue"
-            | "true" | "false" | "nullptr" ;
+            | "unsafe" | "extern" | "true" | "false" | "nullptr" ;
 
 (* Reserved compile-time words *)
 ct_keyword  = "$if" | "$else" ;
@@ -260,7 +260,7 @@ item        = decl_item | ct_if_item ;
 
 (* "top_var_decl" here is "static" and "const" only. A "$if" block is not a
    declaration, so it takes no doc comments or attributes. *)
-decl_item   = leading ( type_decl | impl_decl | func_decl | top_var_decl ) ;
+decl_item   = leading ( type_decl | impl_decl | func_decl | extern_decl | top_var_decl ) ;
 
 (* Doc comments and attribute lists may appear before items, struct
    fields and methods, in any order and any number. Not allowed (for now) on
@@ -278,12 +278,16 @@ type_decl   = [ "pub" ] "type" pct_ident "{" { field_decl | ct_if_field } "}" ;
 
 impl_decl   = "impl" type_path "{" { method_decl | ct_if_member } "}" ;
 
-(* A function with ";" instead of a body is a declaration only
-   (builtin / extern), e.g.   func sqrt(f64 :: x) -> f64;
-   Overloading: signature = name + parameter types (+ owner + receiver form).
-   The return type is not part of it.  *)
+(* A normal function declaration has a body. The separate extern_decl production
+   is used for functions implemented outside Xenon. Overloading: signature =
+   name + parameter types (+ owner + receiver form). The return type is not part
+   of it. *)
 func_decl   = [ "pub" ] "func" ident "(" [ param_list ] ")" [ "->" type ]
-              ( block | ";" ) ;
+              block ;
+
+(* Extern declarations have signatures but no Xenon bodies. Semantic and backend
+   rules for FFI are outside the grammar. *)
+extern_decl = [ "pub" ] "extern" "func" ident "(" [ param_list ] ")" [ "->" type ] ";" ;
 
 method_decl = leading [ "pub" ] "func" ident "(" [ self_param [ "," param_list ] | param_list ] ")"
               [ "->" type ] ( block | ";" ) ;
@@ -331,11 +335,16 @@ stmt        = var_decl
             | while_stmt
             | do_while_stmt
             | do_stmt
+            | unsafe_block
             | "break" ";"
             | "continue" ";"
             | ct_if_stmt
             | block
             | expr_stmt ;
+
+(* Unsafe blocks are ordinary block statements. The grammar does not encode
+   memory-safety or unsafe-operation validation; those are semantic concerns. *)
+unsafe_block = "unsafe" block ;
 
 expr_stmt   = expr ";" ;
 

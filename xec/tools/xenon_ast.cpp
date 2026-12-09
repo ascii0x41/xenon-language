@@ -95,6 +95,7 @@ namespace {
         CHECK_NODE(make_PtrExpr(span, RefPtrKind::Ptr, false, expression(span)), PtrExpr);
 
         CHECK_NODE(make_Block(span), Block);
+        CHECK_NODE(make_UnsafeBlock(span, make_Block(span)), UnsafeBlock);
         CHECK_NODE(make_ExprStmt(span, expression(span)), ExprStmt);
         CHECK_NODE(make_VarDecl(span, StorageKind::Let, true, type(span), decl_name(span)), VarDecl);
         CHECK_NODE(make_AssignStmt(span, AssignOp::Power, expression(span), expression(span)), AssignStmt);
@@ -115,6 +116,7 @@ namespace {
         CHECK_NODE(make_FieldDecl(span, false, type(span), span), FieldDecl);
         CHECK_NODE(make_ImplDecl(span, path(span)), ImplDecl);
         CHECK_NODE(make_FuncDecl(span, true, span), FuncDecl);
+        CHECK_NODE(make_ExternDecl(span, true, span), ExternDecl);
         CHECK_NODE(make_Param(span, type(span), decl_name(span)), Param);
         CHECK_NODE(make_SelfParam(span, SelfParamKind::RefMut), SelfParam);
         CHECK_NODE(make_CtIfItem(span), CtIfItem);

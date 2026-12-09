@@ -2,7 +2,9 @@
 
 #include "common/config/toml_access.h"
 
+#include <algorithm>
 #include <cctype>
+#include <set>
 
 namespace xenon::config {
 
@@ -18,7 +20,6 @@ namespace xenon::config {
             return text;
         }
 
-        // Trims and collapses every run of whitespace into a single space.
         std::string collapse_whitespace(std::string_view text) {
             std::string out;
             bool pending_space = false;
@@ -36,245 +37,380 @@ namespace xenon::config {
             return out;
         }
 
-        bool is_identifier(std::string_view text) {
-            if (text.empty()) {
+        bool is_ident_start(char c) {
+            const auto value = static_cast<unsigned char>(c);
+            return (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z') || c == '_';
+        }
+
+        bool is_ident_continue(char c) {
+            return is_ident_start(c) || (c >= '0' && c <= '9');
+        }
+
+        bool valid_array_expression_text(std::string_view expression) {
+            if (trim(expression).empty()) {
                 return false;
             }
-            const auto first = static_cast<unsigned char>(text.front());
-            if (!std::isalpha(first) && first != '_') {
+            constexpr std::string_view allowed =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+                "$%.+-*/&|^!~=<>()[]{}?:, '\"\\ \t\r\n";
+            return std::all_of(expression.begin(), expression.end(), [allowed](char c) {
+                return allowed.find(c) != std::string_view::npos;
+            });
+        }
+
+        class TypeTextParser {
+        public:
+            explicit TypeTextParser(std::string_view text) : text_(text) {}
+
+            bool parse() {
+                skip_spaces();
+                if (!parse_type(0)) {
+                    return false;
+                }
+                skip_spaces();
+                return position_ == text_.size();
+            }
+
+        private:
+            bool parse_type(unsigned depth) {
+                if (depth >= 64) {
+                    return false;
+                }
+                skip_spaces();
+                if (position_ >= text_.size()) {
+                    return false;
+                }
+
+                if (text_[position_] == '&' || text_[position_] == '*') {
+                    ++position_;
+                    skip_spaces();
+                    const std::size_t saved = position_;
+                    if (consume_word("mut")) {
+                        skip_spaces();
+                    } else {
+                        position_ = saved;
+                    }
+                    return parse_type(depth + 1);
+                }
+
+                if (text_[position_] == '[') {
+                    const std::size_t expression_start = ++position_;
+                    unsigned nesting = 1;
+                    unsigned parentheses = 0;
+                    while (position_ < text_.size() && nesting != 0) {
+                        const char c = text_[position_++];
+                        if (c == '[') {
+                            ++nesting;
+                        } else if (c == ']') {
+                            --nesting;
+                        } else if (c == '(') {
+                            ++parentheses;
+                        } else if (c == ')') {
+                            if (parentheses == 0) {
+                                return false;
+                            }
+                            --parentheses;
+                        }
+                    }
+                    if (nesting != 0 || parentheses != 0 ||
+                        !valid_array_expression_text(
+                            text_.substr(expression_start, position_ - expression_start - 1))) {
+                        return false;
+                    }
+                    return parse_type(depth + 1);
+                }
+
+                if (text_[position_] == '%') {
+                    ++position_;
+                    return consume_identifier();
+                }
+
+                const std::size_t first_start = position_;
+                if (!consume_identifier()) {
+                    return false;
+                }
+                const std::string_view first = text_.substr(first_start, position_ - first_start);
+                static const std::set<std::string_view> builtin_types = {
+                    "str", "u8", "u16", "u32", "u64", "usize",
+                    "i8", "i16", "i32", "i64", "isize",
+                    "f32", "f64", "bool", "rune", "char"
+                };
+                if (builtin_types.contains(first)) {
+                    return true;
+                }
+
+                while (true) {
+                    skip_spaces();
+                    if (position_ >= text_.size() || text_[position_] != '.') {
+                        return false;
+                    }
+                    ++position_;
+                    if (position_ < text_.size() && text_[position_] == '%') {
+                        ++position_;
+                        return consume_identifier();
+                    }
+                    if (!consume_identifier()) {
+                        return false;
+                    }
+                }
+            }
+
+            bool consume_identifier() {
+                if (position_ >= text_.size() || !is_ident_start(text_[position_])) {
+                    return false;
+                }
+                ++position_;
+                while (position_ < text_.size() && is_ident_continue(text_[position_])) {
+                    ++position_;
+                }
+                return true;
+            }
+
+            bool consume_word(std::string_view word) {
+                if (!text_.substr(position_).starts_with(word)) {
+                    return false;
+                }
+                const std::size_t end = position_ + word.size();
+                if (end < text_.size() && is_ident_continue(text_[end])) {
+                    return false;
+                }
+                position_ = end;
+                return true;
+            }
+
+            void skip_spaces() {
+                while (position_ < text_.size() &&
+                       std::isspace(static_cast<unsigned char>(text_[position_]))) {
+                    ++position_;
+                }
+            }
+
+            std::string_view text_;
+            std::size_t position_ = 0;
+        };
+
+        bool valid_type(std::string_view text) {
+            return TypeTextParser(text).parse();
+        }
+
+        bool valid_return_type(std::string_view text) {
+            return trim(text) == "void" || valid_type(text);
+        }
+
+        std::vector<std::string_view> split_top_level(std::string_view text, char delimiter) {
+            std::vector<std::string_view> parts;
+            unsigned parentheses = 0;
+            unsigned brackets = 0;
+            std::size_t start = 0;
+            for (std::size_t i = 0; i <= text.size(); ++i) {
+                const bool at_end = i == text.size();
+                if (!at_end) {
+                    if (text[i] == '(') {
+                        ++parentheses;
+                    } else if (text[i] == ')') {
+                        if (parentheses == 0) {
+                            return {};
+                        }
+                        --parentheses;
+                    } else if (text[i] == '[') {
+                        ++brackets;
+                    } else if (text[i] == ']') {
+                        if (brackets == 0) {
+                            return {};
+                        }
+                        --brackets;
+                    }
+                }
+                if (at_end || (text[i] == delimiter && parentheses == 0 && brackets == 0)) {
+                    parts.push_back(trim(text.substr(start, i - start)));
+                    start = i + 1;
+                }
+            }
+            if (parentheses != 0 || brackets != 0) {
+                return {};
+            }
+            return parts;
+        }
+
+        std::size_t matching_call_close(std::string_view text, std::size_t open) {
+            unsigned parentheses = 0;
+            unsigned brackets = 0;
+            for (std::size_t i = open; i < text.size(); ++i) {
+                if (text[i] == '(') {
+                    ++parentheses;
+                } else if (text[i] == ')') {
+                    if (parentheses == 0) {
+                        return std::string_view::npos;
+                    }
+                    if (--parentheses == 0 && brackets == 0) {
+                        return i;
+                    }
+                } else if (text[i] == '[') {
+                    ++brackets;
+                } else if (text[i] == ']') {
+                    if (brackets == 0) {
+                        return std::string_view::npos;
+                    }
+                    --brackets;
+                }
+            }
+            return std::string_view::npos;
+        }
+
+        bool valid_name(std::string_view name) {
+            if (name.empty()) {
                 return false;
             }
-            for (const char c : text) {
-                const auto u = static_cast<unsigned char>(c);
-                if (!std::isalnum(u) && u != '_') {
+            for (const char c : name) {
+                if (!is_ident_continue(c)) {
                     return false;
                 }
             }
-            return true;
+            return is_ident_start(name.front());
         }
 
-        std::string directory_name(const fs::path& directory) {
-            fs::path path = directory;
-            if (!path.has_filename()) {
-                path = path.parent_path();
-            }
-            return path.filename().string();
-        }
-
-        // Resolves a path from environment.toml against the environment directory and
-        // requires the file to exist.
-        fs::path existing_file(const fs::path& environment_dir, const std::string& relative,
-                               const toml::node& where, std::string_view key,
-                               const fs::path& file) {
-            const fs::path resolved = (environment_dir / relative).lexically_normal();
+        fs::path require_environment_file(const fs::path& directory, std::string_view name,
+                                          const fs::path& config_file) {
+            const fs::path file = directory / name;
             std::error_code ec;
-            if (!fs::is_regular_file(resolved, ec)) {
-                detail::fail_at(file, where,
-                                std::format("'{}' not found: {} (is the installation incomplete?)",
-                                            key, resolved.string()));
+            if (!fs::is_regular_file(file, ec)) {
+                detail::fail(config_file, std::format("required environment file '{}' is missing: {}",
+                                                      name, file.string()));
             }
-            return resolved;
-        }
-
-        Target load_target(const toml::table& table, const std::string& name,
-                           const fs::path& environment_dir, const fs::path& file) {
-            using namespace detail;
-
-            const std::string context = "targets." + name + ".";
-            reject_unknown_keys(table,
-                                {"llvm_triple", "pointer_width", "runtime", "c_source", "cpu",
-                                 "linker_script", "configurable", "capabilities"},
-                                file, context);
-
-            Target target;
-            target.name = name;
-            target.llvm_triple = require_nonempty_string(table, "llvm_triple", file, context);
-
-            const auto width = optional_integer(table, "pointer_width", file, context);
-            if (!width) {
-                fail_at(file, table, std::format("missing required key '{}pointer_width'", context));
-            }
-            if (*width != 16 && *width != 32 && *width != 64) {
-                fail_at(file, *table.get("pointer_width"),
-                        std::format("'{}pointer_width' must be 16, 32 or 64 (bits), found {}", context, *width));
-            }
-            target.pointer_width = static_cast<unsigned>(*width);
-
-            target.runtime = existing_file(environment_dir, require_nonempty_string(table, "runtime", file, context),
-                                           *table.get("runtime"), context + "runtime", file);
-            target.c_source = existing_file(environment_dir, require_nonempty_string(table, "c_source", file, context),
-                                            *table.get("c_source"), context + "c_source", file);
-
-            target.cpu = optional_nonempty_string(table, "cpu", file, context);
-            if (auto script = optional_nonempty_string(table, "linker_script", file, context)) {
-                target.linker_script = existing_file(environment_dir, *script, *table.get("linker_script"),
-                                                     context + "linker_script", file);
-            }
-
-            if (auto configurable = optional_string_array(table, "configurable", file, context)) {
-                target.configurable.insert(configurable->begin(), configurable->end());
-            }
-            if (const toml::table* capabilities = optional_table(table, "capabilities", file, context)) {
-                target.capabilities = read_bool_table(*capabilities, file, context + "capabilities.");
-            }
-            return target;
+            return file;
         }
 
     } // namespace
 
-    std::optional<RequiredFunction> parse_required_function(std::string_view text, std::string* error) {
-        const auto fail = [&](std::string message) -> std::optional<RequiredFunction> {
+    std::optional<RequiredFn> parse_required_function(std::string_view input, std::string* error) {
+        const auto fail = [&](std::string message) -> std::optional<RequiredFn> {
             if (error != nullptr) {
                 *error = std::move(message);
             }
             return std::nullopt;
         };
 
-        const std::string_view full = trim(text);
-        const std::size_t open = full.find('(');
+        const std::string_view text = trim(input);
+        const std::size_t open = text.find('(');
         if (open == std::string_view::npos) {
-            return fail("expected '(' after the function name");
+            return fail("expected '(' after the required function path");
         }
 
-        // module::path::name
-        const std::string_view head = trim(full.substr(0, open));
-        if (head.empty()) {
-            return fail("missing function name");
+        const auto path_parts = split_top_level(text.substr(0, open), '.');
+        if (path_parts.size() < 2) {
+            return fail("the function path must contain a module and function name separated by '.'");
         }
-        std::vector<std::string> parts;
-        std::size_t position = 0;
-        while (true) {
-            const std::size_t next = head.find("::", position);
-            const std::string_view part =
-                trim(head.substr(position, next == std::string_view::npos ? std::string_view::npos : next - position));
-            if (!is_identifier(part)) {
-                return fail(std::format("'{}' is not a valid name", part));
+        RequiredFn function;
+        for (const std::string_view part : path_parts) {
+            if (!valid_name(part)) {
+                return fail(std::format("'{}' is not a valid Xenon identifier", part));
             }
-            parts.emplace_back(part);
-            if (next == std::string_view::npos) {
-                break;
-            }
-            position = next + 2;
         }
+        function.module_path.reserve(path_parts.size() - 1);
+        for (std::size_t i = 0; i + 1 < path_parts.size(); ++i) {
+            function.module_path.emplace_back(path_parts[i]);
+        }
+        function.name = std::string(path_parts.back());
 
-        RequiredFunction function;
-        function.text = std::string(full);
-        function.name = parts.back();
-        parts.pop_back();
-        function.module_path = std::move(parts);
-
-        // Find the ')' that matches the '(' (types may contain brackets).
-        int depth = 0;
-        std::size_t close = std::string_view::npos;
-        for (std::size_t i = open; i < full.size(); ++i) {
-            if (full[i] == '(' || full[i] == '[') {
-                ++depth;
-            } else if (full[i] == ')' || full[i] == ']') {
-                --depth;
-                if (depth == 0) {
-                    close = i;
-                    break;
-                }
-            }
-        }
+        const std::size_t close = matching_call_close(text, open);
         if (close == std::string_view::npos) {
-            return fail("missing ')'");
+            return fail("missing or unbalanced ')' in parameter list");
         }
-
-        // Parameter types, split on top-level commas.
-        const std::string_view inner = full.substr(open + 1, close - open - 1);
-        if (!trim(inner).empty()) {
-            int nesting = 0;
-            std::size_t start = 0;
-            for (std::size_t i = 0; i <= inner.size(); ++i) {
-                const bool at_end = i == inner.size();
-                if (!at_end) {
-                    const char c = inner[i];
-                    if (c == '(' || c == '[' || c == '<') {
-                        ++nesting;
-                    } else if (c == ')' || c == ']' || c == '>') {
-                        --nesting;
-                    }
+        const std::string_view params_text = trim(text.substr(open + 1, close - open - 1));
+        if (!params_text.empty()) {
+            for (const std::string_view type : split_top_level(params_text, ',')) {
+                if (!valid_type(type)) {
+                    return fail(std::format("'{}' is not a valid Xenon type spelling", type));
                 }
-                if (at_end || (inner[i] == ',' && nesting == 0)) {
-                    const std::string type = collapse_whitespace(inner.substr(start, i - start));
-                    if (type.empty()) {
-                        return fail("empty parameter type");
-                    }
-                    function.parameter_types.push_back(type);
-                    start = i + 1;
-                }
+                function.params.push_back(collapse_whitespace(type));
             }
-            if (nesting != 0) {
-                return fail("unbalanced brackets in the parameter list");
+            if (function.params.empty()) {
+                return fail("malformed parameter list");
             }
         }
 
-        // Optional "-> type". Omitted means void.
-        const std::string_view rest = trim(full.substr(close + 1));
-        if (!rest.empty()) {
-            if (!rest.starts_with("->")) {
-                return fail(std::format("expected '->' or the end of the signature, found '{}'", rest));
-            }
-            const std::string return_type = collapse_whitespace(rest.substr(2));
-            if (return_type.empty()) {
-                return fail("missing return type after '->'");
-            }
-            function.return_type = return_type;
+        const std::string_view suffix = trim(text.substr(close + 1));
+        if (suffix.empty()) {
+            function.returns = {"void"};
+            return function;
         }
-
+        if (!suffix.starts_with("->")) {
+            return fail("expected '->' or the end of the signature after ')'");
+        }
+        const std::string_view returns_text = trim(suffix.substr(2));
+        if (returns_text.empty()) {
+            return fail("missing return type after '->'");
+        }
+        for (const std::string_view type : split_top_level(returns_text, '|')) {
+            if (!valid_return_type(type)) {
+                return fail(std::format("'{}' is not a valid Xenon return type spelling", type));
+            }
+            function.returns.push_back(collapse_whitespace(type));
+        }
+        if (function.returns.empty()) {
+            return fail("malformed return alternatives");
+        }
         return function;
     }
 
     Environment load_environment(const fs::path& environment_dir_in) {
         using namespace detail;
 
-        const fs::path environment_dir = fs::absolute(environment_dir_in).lexically_normal();
-        const fs::path file = environment_dir / "environment.toml";
+        std::error_code ec;
+        const fs::path environment_dir = fs::canonical(environment_dir_in, ec);
+        if (ec || !fs::is_directory(environment_dir, ec)) {
+            fail(environment_dir_in, "environment directory not found");
+        }
+        const fs::path file = require_environment_file(environment_dir, "environment.toml",
+                                                       environment_dir / "environment.toml");
         const toml::table root = parse_file(file);
-        reject_unknown_keys(root, {"name", "required_functions", "capabilities", "targets"}, file, "");
+        reject_unknown_keys(root, {"name", "required_functions", "required_hooks"}, file, "");
 
         Environment environment;
+        environment.directory = environment_dir;
         environment.name = require_nonempty_string(root, "name", file, "");
-        const std::string directory = directory_name(environment_dir);
-        if (environment.name != directory) {
+        const std::string directory_name = environment_dir.filename().string();
+        if (environment.name != directory_name) {
             fail_at(file, *root.get("name"),
-                    std::format("environment name '{}' does not match its directory name '{}'", environment.name, directory));
+                    std::format("environment name '{}' does not match its directory name '{}'",
+                                environment.name, directory_name));
+        }
+        if (environment.name.find_first_not_of(
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) {
+            fail_at(file, *root.get("name"), "environment name must contain only letters, digits, '_' or '-'");
         }
 
-        // required_functions
-        if (const toml::node* node = root.get("required_functions")) {
-            (void)optional_string_array(root, "required_functions", file, "");   // checks every entry is a string
-            for (const toml::node& element : *node->as_array()) {
-                const std::string& text = element.as_string()->get();
-                std::string reason;
-                auto function = parse_required_function(text, &reason);
-                if (!function) {
-                    fail_at(file, element, std::format("invalid required function \"{}\": {}", text, reason));
-                }
-                environment.required_functions.push_back(std::move(*function));
+        const auto required_functions = optional_string_array(root, "required_functions", file, "");
+        if (!required_functions) {
+            fail_at(file, root, "missing required key 'required_functions'");
+        }
+        if (required_functions->empty()) {
+            fail_at(file, *root.get("required_functions"), "'required_functions' must not be empty");
+        }
+        for (const std::string& text : *required_functions) {
+            std::string reason;
+            auto function = parse_required_function(text, &reason);
+            if (!function) {
+                fail_at(file, *root.get("required_functions"),
+                        std::format("invalid required function \"{}\": {}", text, reason));
+            }
+            environment.required_functions.push_back(std::move(*function));
+        }
+
+        const auto hooks = optional_string_array(root, "required_hooks", file, "");
+        if (!hooks) {
+            fail_at(file, root, "missing required key 'required_hooks'");
+        }
+        for (const std::string& hook : *hooks) {
+            if (hook.empty()) {
+                fail_at(file, *root.get("required_hooks"), "'required_hooks' must not contain empty names");
             }
         }
+        environment.required_hooks = *hooks;
 
-        // [capabilities]
-        if (const toml::table* capabilities = optional_table(root, "capabilities", file, "")) {
-            environment.capabilities = read_bool_table(*capabilities, file, "capabilities.");
-        }
-
-        // [targets.<name>]
-        const toml::table* targets = optional_table(root, "targets", file, "");
-        if (targets == nullptr || targets->empty()) {
-            fail_at(file, root, "environment defines no targets (add a [targets.<name>] table)");
-        }
-        for (auto&& [key, value] : *targets) {
-            const std::string name(key.str());
-            const toml::table* table = value.as_table();
-            if (table == nullptr) {
-                fail_at(file, value, std::format("'targets.{}' must be a table, found {}", name, type_name(value)));
-            }
-            environment.targets.emplace(name, load_target(*table, name, environment_dir, file));
-        }
-
+        environment.runtime_file = require_environment_file(environment_dir, "runtime.xe", file);
+        environment.c_runtime_file = require_environment_file(environment_dir, "libruntime.c", file);
+        environment.c_header_file = require_environment_file(environment_dir, "libruntime.h", file);
         return environment;
     }
 

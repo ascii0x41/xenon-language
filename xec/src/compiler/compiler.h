@@ -11,20 +11,20 @@ namespace xenon::compiler {
 
 class Compiler {
 public:
-    explicit Compiler(const config::ResolvedConfigs& config, bool build)
+    explicit Compiler(const config::ResolvedConfig& config, bool build)
         : config_(config), build_(build) {}
 
     xenon::CompilationResult compile();
 
     static xenon::CompilationResult compile(
-        const config::ResolvedConfigs& config,
+        const config::ResolvedConfig& config,
         bool build
     ) {
         return Compiler(config, build).compile();
     }
 
 private:
-    const config::ResolvedConfigs& config_;
+    const config::ResolvedConfig& config_;
     std::vector<Module> modules_;
     bool build_;
 

@@ -6,6 +6,7 @@ enum class TokenKind {
     Identifier, Underscore, PctIdent, CtIdent, CtIf, CtElse, DocComment, AttributeStart,
     Module, Import, Type, Impl, Func, Let, Static, Const, Mut, Auto, Pub,
     Self, Return, If, Else, While, Do, In, Break, Continue,
+    Unsafe, Extern,
     True, False, Nullptr, BuiltinType,
     IntLiteral, FloatLiteral, StringLiteral, RuneLiteral,
     ColonColon, Arrow, DoubleStar, DoubleStarEq, LessLess, GreaterGreater,

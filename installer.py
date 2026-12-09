@@ -171,40 +171,74 @@ def install_runtime_files(install_dir):
     print("\nInstalling runtime files...")
 
     install_dir.mkdir(parents=True, exist_ok=True)
+    executable_name = "xec.exe" if os.name == "nt" else "xec"
+    executable = install_dir / "bin" / executable_name
+    version_result = subprocess.run(
+        [str(executable), "--version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    toolchain_version = version_result.stdout.strip()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", toolchain_version):
+        raise RuntimeError(f"Compiler reported an invalid version: {toolchain_version!r}")
 
-    # Standard library is updated on every installation.
-    stdlib_src = PROJECT_ROOT / "stdlib"
-    stdlib_dst = install_dir / "stdlib"
-
-    if stdlib_src.is_dir():
-        shutil.copytree(
-            stdlib_src,
-            stdlib_dst,
-            dirs_exist_ok=True
+    config_src = PROJECT_ROOT / "config" / "config.toml"
+    if not config_src.is_file():
+        raise RuntimeError(
+            "Required toolchain configuration not found: "
+            + str(config_src)
         )
-        print(f"  Installed standard library: {stdlib_dst}")
-    else:
-        print("  Warning: stdlib directory not found.")
 
-    # Environments are initialized only once.
-    # Never overwrite environments created by the user.
+    config_dst = install_dir / "config"
+    config_dst.mkdir(parents=True, exist_ok=True)
+    config_text = config_src.read_text(encoding="utf-8")
+    config_lines = config_text.splitlines(keepends=True)
+    in_toolchain = False
+    version_count = 0
+    for index, line in enumerate(config_lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_toolchain = stripped == "[toolchain]"
+        elif in_toolchain and re.match(r"^version\s*=", stripped):
+            config_lines[index] = re.sub(
+                r"^(\s*version\s*=\s*)\"[^\"]*\"",
+                rf'\g<1>"{toolchain_version}"',
+                line,
+                count=1,
+            )
+            version_count += 1
+    if version_count != 1:
+        raise RuntimeError(
+            f"Expected exactly one [toolchain].version in {config_src}, found {version_count}"
+        )
+    (config_dst / "config.toml").write_text("".join(config_lines), encoding="utf-8")
+    print(f"  Installed toolchain configuration: {config_dst / 'config.toml'}")
+    print(f"  Toolchain version: {toolchain_version}")
+
+    stdlib_dst = install_dir / "stdlib"
+    stdlib_dst.mkdir(parents=True, exist_ok=True)
+    print(f"  Created standard library directory: {stdlib_dst}")
+
     environments_src = PROJECT_ROOT / "environments"
     environments_dst = install_dir / "environments"
+    environments_dst.mkdir(parents=True, exist_ok=True)
+    for stale_name in ("xenon", "caesium"):
+        stale = environments_dst / stale_name
+        if stale.is_symlink():
+            stale.unlink()
+        elif stale.is_dir():
+            shutil.rmtree(stale)
 
     if environments_src.is_dir():
-        if not environments_dst.exists():
-            shutil.copytree(
-                environments_src,
-                environments_dst
-            )
-            print(f"  Initialized environments: {environments_dst}")
-        else:
-            print("  Existing environments preserved.")
-    else:
-        environments_dst.mkdir(parents=True, exist_ok=True)
-        print("  Created empty environments directory.")
-
-    (install_dir / "config").mkdir(exist_ok=True)
+        for environment in environments_src.iterdir():
+            if environment.is_dir() and environment.name not in ("xenon", "caesium"):
+                shutil.copytree(
+                    environment,
+                    environments_dst / environment.name,
+                    dirs_exist_ok=True,
+                )
+    print(f"  Installed environments: {environments_dst}")
 
 
 # ==================================================
@@ -224,14 +258,6 @@ def configure_windows_environment(install_dir):
         0,
         winreg.KEY_READ | winreg.KEY_WRITE
     ) as key:
-
-        winreg.SetValueEx(
-            key,
-            "XENON_HOME",
-            0,
-            winreg.REG_EXPAND_SZ,
-            str(install_dir)
-        )
 
         try:
             path, value_type = winreg.QueryValueEx(key, "Path")
@@ -266,7 +292,6 @@ def configure_unix_environment(install_dir, system):
 
         block = (
             "\n# >>> Xenon configuration >>>\n"
-            f"set -gx XENON_HOME '{install_dir}'\n"
             f"fish_add_path '{install_dir / 'bin'}'\n"
             "# <<< Xenon configuration <<<\n"
         )
@@ -277,7 +302,6 @@ def configure_unix_environment(install_dir, system):
 
         block = (
             "\n# >>> Xenon configuration >>>\n"
-            f'export XENON_HOME="{install_dir}"\n'
             f'export PATH="{install_dir / "bin"}:$PATH"\n'
             "# <<< Xenon configuration <<<\n"
         )
@@ -313,8 +337,6 @@ def configure_environment(install_dir, system):
     else:
         configure_unix_environment(install_dir, system)
 
-    # Also make the variables available to this installer process.
-    os.environ["XENON_HOME"] = str(install_dir)
     os.environ["PATH"] = (
         str(install_dir / "bin") +
         os.pathsep +
@@ -389,7 +411,7 @@ def main():
         verify_installation(install_dir)
 
         print("\nRestart your terminal to use Xenon.")
-        print(f"XENON_HOME: {install_dir}")
+        print(f"Executable: {install_dir / 'bin' / ('xec.exe' if os.name == 'nt' else 'xec')}")
 
     except (RuntimeError, subprocess.CalledProcessError, OSError) as error:
         print(f"\nInstallation failed: {error}", file=sys.stderr)
