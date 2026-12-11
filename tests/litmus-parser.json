@@ -4,95 +4,95 @@
   "tests": [
     {
       "name": "parser.sample_particles",
-      "file": "tests/sample_particles.xe",
+      "file": "tests/parser/sample_particles.xe",
       "tags": ["parser", "regression"]
     },
     {
       "name": "parser.shared_paths_and_trailing_commas",
-      "file": "tests/parser_conflicts.xe",
+      "file": "tests/parser/parser_conflicts.xe",
       "tags": ["parser", "paths", "types", "commas", "docs"]
     },
     {
       "name": "parser.println_is_an_ordinary_call",
-      "file": "tests/parser_hello.xe",
+      "file": "tests/parser/parser_hello.xe",
       "tags": ["parser", "calls"]
     },
     {
       "name": "parser.unsafe_blocks_and_extern_declarations",
-      "file": "tests/parser_unsafe_extern.xe",
+      "file": "tests/parser/parser_unsafe_extern.xe",
       "tags": ["parser", "unsafe", "extern", "runtime-functions"]
     },
     {
       "name": "lexer.shared_string_and_rune_escapes",
-      "file": "tests/lexer_literal_escapes.xe",
+      "file": "tests/lexer/lexer_literal_escapes.xe",
       "tags": ["lexer", "literals"]
     },
     {
       "name": "parser.type_name_is_not_a_value",
-      "file": "tests/failing_type_name_value.xe",
+      "file": "tests/parser/failing_type_name_value.xe",
       "expected": "failure",
       "stderr_contains": "a type name is not a value here",
       "tags": ["parser", "paths"]
     },
     {
       "name": "parser.compile_time_name_must_be_final",
-      "file": "tests/failing_path_dollar_not_final.xe",
+      "file": "tests/parser/failing_path_dollar_not_final.xe",
       "expected": "failure",
       "stderr_contains": "expected a path member after '.'",
       "tags": ["parser", "paths"]
     },
     {
       "name": "parser.rejects_second_type_path_segment",
-      "file": "tests/failing_path_multiple_types.xe",
+      "file": "tests/parser/failing_path_multiple_types.xe",
       "expected": "failure",
       "stderr_contains": "a type path member must be an identifier or compile-time name",
       "tags": ["parser", "paths"]
     },
     {
       "name": "parser.rejects_orphan_compile_time_else",
-      "file": "tests/failing_ct_else_without_if.xe",
+      "file": "tests/parser/failing_ct_else_without_if.xe",
       "expected": "failure",
       "stderr_contains": "expected item",
       "tags": ["parser", "keywords"]
     },
     {
       "name": "parser.compile_time_keywords_are_not_names",
-      "file": "tests/failing_ct_keyword_as_name.xe",
+      "file": "tests/parser/failing_ct_keyword_as_name.xe",
       "expected": "failure",
       "stderr_contains": "expected a declaration name",
       "tags": ["parser", "keywords"]
     },
     {
       "name": "parser.compile_time_if_is_not_a_call_target",
-      "file": "tests/failing_ct_if_call_target.xe",
+      "file": "tests/parser/failing_ct_if_call_target.xe",
       "expected": "failure",
       "stderr_contains": "expected an expression",
       "tags": ["parser", "keywords"]
     },
     {
       "name": "parser.rejects_double_commas",
-      "file": "tests/failing_double_comma.xe",
+      "file": "tests/parser/failing_double_comma.xe",
       "expected": "failure",
       "stderr_contains": "expected an expression",
       "tags": ["parser", "commas"]
     },
     {
       "name": "parser.rejects_metadata_on_compile_time_blocks",
-      "file": "tests/failing_attribute_before_ct_if.xe",
+      "file": "tests/parser/failing_attribute_before_ct_if.xe",
       "expected": "failure",
       "stderr_contains": ["doc comments cannot attach to a $if block", "attributes cannot attach to a $if block"],
       "tags": ["parser", "metadata"]
     },
     {
       "name": "parser.diagnoses_attribute_before_import",
-      "file": "tests/failing_attribute_before_import.xe",
+      "file": "tests/parser/failing_attribute_before_import.xe",
       "expected": "failure",
       "stderr_contains": "attribute is not followed by an item",
       "tags": ["parser", "metadata"]
     },
     {
       "name": "parser.diagnoses_attribute_before_module",
-      "file": "tests/failing_attribute_before_module.xe",
+      "file": "tests/parser/failing_attribute_before_module.xe",
       "expected": "failure",
       "stderr_contains": "attribute is not followed by an item",
       "tags": ["parser", "metadata"]
