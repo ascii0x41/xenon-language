@@ -998,7 +998,9 @@ result::Result<ast::StatementPtr> Parser::parse_if_stmt() {
             otherwise = std::move(block.value());
         }
     }
-    source::Span end = otherwise ? otherwise->span : then_block.value()->span;
+    source::Span end = start;
+    if (otherwise) end = otherwise->span;
+    else if (then_block.value()) end = then_block.value()->span;
     ast::IfStmtPtr result = ast::make_IfStmt(span_from(start, end),
                                               std::move(cond.value()), std::move(then_block.value()),
                                               std::move(otherwise));

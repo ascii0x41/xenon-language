@@ -4,7 +4,7 @@
 #include "compiler/compilation_result.h"
 #include "compiler/module.h"
 #include "parser/parser_result.h"
-#include "semantic/analyser_result.h"
+#include "semantic/analyser/analyser_result.h"
 #include "codegen/codegen_result.h"
 
 namespace xenon::compiler {
