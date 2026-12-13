@@ -223,6 +223,15 @@ if(XENON_BUILD_TOOLS)
     )
     xenon_configure_target(xec-types-tests)
     add_test(NAME xec-types-tests COMMAND xec-types-tests)
+
+    add_executable(xec-typed-ast-tests
+        xec/tools/xec-typed-ast-tests.cpp
+    )
+    target_include_directories(xec-typed-ast-tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    xenon_configure_target(xec-typed-ast-tests)
+    add_test(NAME xec-typed-ast-tests COMMAND xec-typed-ast-tests)
 endif()
 
 # ==================================================
