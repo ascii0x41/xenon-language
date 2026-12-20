@@ -96,6 +96,7 @@ struct Conversion {
     unsigned doublings = 0;       // Widening: number of width doublings (u8->u32 is 2)
     bool pointer_sized = false;   // Widening to usize/isize: width depends on the target
     uint8_t gives_up = 0;         // Other: capabilities given up (bit mask above)
+    bool reads = false;           // argument_conversion only: a reference is read first (&T used as T)
 
     bool valid() const { return kind != ConversionKind::None; }
 };
@@ -184,12 +185,16 @@ enum class ConversionOrder : uint8_t { Better, Worse, Equal, Incomparable };
 // to usize/isize is incomparable with a widening to any other type. Pointer and
 // reference conversions compare by what they give up: a strict subset is better,
 // so for `*mut T`, `*T` beats `*void` but `*T` and `*mut void` are incomparable.
-// A conversion that does not exist is worse than any that does.
+// A conversion that does not exist is worse than any that does. Reading a
+// reference (see argument_conversion) ranks below every conversion that keeps it.
 inline ConversionOrder compare_conversions(const Conversion& a, const Conversion& b) {
     if (!a.valid() || !b.valid()) {
         if (!a.valid() && !b.valid()) return ConversionOrder::Equal;
         return a.valid() ? ConversionOrder::Better : ConversionOrder::Worse;
     }
+    // Reading a reference ranks below every conversion that keeps it; among reads,
+    // the rest of the conversion decides, as if the argument were the referent.
+    if (a.reads != b.reads) return a.reads ? ConversionOrder::Worse : ConversionOrder::Better;
     if (a.kind == ConversionKind::Exact || b.kind == ConversionKind::Exact) {
         if (a.kind == b.kind) return ConversionOrder::Equal;
         return a.kind == ConversionKind::Exact ? ConversionOrder::Better : ConversionOrder::Worse;
@@ -209,6 +214,22 @@ inline ConversionOrder compare_conversions(const Conversion& a, const Conversion
     }
     // A widening against an "other" conversion cannot arise for one argument.
     return ConversionOrder::Incomparable;
+}
+
+// What an argument (or any operand) needs to become `to`: an implicit conversion,
+// or, where a `&T` / `&mut T` stands for a `T`, reading the reference and then an
+// implicit conversion of the referent (`&u8` to `u16` reads, then widens).
+// `reads` marks the second kind; the conversion itself describes the part after the
+// read. Passing a `T` where `&T` is expected is not covered: that needs `$ref`.
+inline Conversion argument_conversion(const Type* from, const Type* to) {
+    Conversion direct = implicit_conversion(from, to);
+    if (direct.valid()) return direct;
+    const RefType* r = as_ref(from);
+    if (!r) return {};
+    Conversion inner = implicit_conversion(r->pointee(), to);
+    if (!inner.valid()) return {};
+    inner.reads = true;
+    return inner;
 }
 
 // ---------------------------------------------------------------------------

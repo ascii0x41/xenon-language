@@ -417,17 +417,13 @@ inline CoerceResult coerce(Checked value, const Type* target) {
 
     tast::ExprPtr node = value.take_node();
     if (!node || !target) return {nullptr, CoerceError::NoConversion, {}};
-    Conversion how = implicit_conversion(node->type, target);
-    if (!how.valid()) {
+    Conversion how = argument_conversion(node->type, target);
+    if (how.valid() && how.reads) {
         // Reading a reference is not a conversion, but it lets a `&T` stand for a `T`.
-        if (const RefType* r = as_ref(node->type)) {
-            const Conversion inner = implicit_conversion(r->pointee(), target);
-            if (inner.valid()) {
-                const source::Span span = node->span;
-                node = tast::make<tast::ReadRef>(span, r->pointee(), std::move(node));
-                how = inner;
-            }
-        }
+        const RefType* r = as_ref(node->type);
+        const source::Span span = node->span;
+        node = tast::make<tast::ReadRef>(span, r->pointee(), std::move(node));
+        how.reads = false;   // the Convert below describes only what follows the read
     }
     if (!how.valid()) return {nullptr, CoerceError::NoConversion, {}};
     if (how.kind == ConversionKind::Exact || is_error(target)) return {std::move(node), CoerceError::None, {}};
