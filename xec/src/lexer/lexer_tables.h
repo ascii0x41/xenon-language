@@ -48,4 +48,9 @@ namespace xenon::lexer {
         "f64"
     };
 
+    inline const std::unordered_set<std::string_view> INTRINSICS = {
+        "$sizeof", "$alignof", "$min", "$max", "$tiny", "$epsilon",
+        "$cast", "$bitcast", "$saturate", "$truncate", "$ref", "$ptr",
+    };
+
 } // namespace xenon::lexer

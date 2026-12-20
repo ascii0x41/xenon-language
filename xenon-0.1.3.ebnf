@@ -37,7 +37,12 @@ wildcard    = "_" ;
 (* Sigiled tokens. The sigil must be ADJACENT to the identifier: no whitespace.
    *)
 pct_ident   = "%" ident ;    (* "%Particle", "%x"                           *)
-ct_ident    = "$" ident ;    (* "$PI", "$ref", "$cast" *)
+ct_ident    = "$" ident ;    (* "$PI", "$println" *)
+intrinsic   = "$" intrinsic_name ;
+intrinsic_name = "sizeof" | "alignof" | "min" | "max" | "tiny" | "epsilon"
+               | "cast" | "bitcast" | "saturate" | "truncate" | "ref" | "ptr" ;
+(* A sigiled name matching intrinsic_name is emitted as an intrinsic token,
+   not as ct_ident. *)
 
 (* The lexer emits pct_ident as ONE token and does not decide what it means.
    The parser decides by the PREVIOUS token:
@@ -73,13 +78,6 @@ keyword     = "module" | "import" | "type" | "impl" | "func" | "let" | "static" 
             | "mut" | "auto" | "pub" | "self" | "return"
             | "if" | "else" | "while" | "do" | "in" | "break" | "continue"
             | "unsafe" | "extern" | "true" | "false" | "nullptr" ;
-
-(* Reserved compile-time words *)
-ct_keyword  = "$if" | "$else" ;
-(* These two are keyword TOKENS (CtIf, CtElse), not ct_ident. A
-   ct_ident is "$" ident minus these two, so "$if" and "$else" can never be a
-   name, a declaration name, or a call target. A "$else" with no "$if" is a
-   syntax error. *)
 
 (* Builtin type names are reserved words too. *)
 builtin_type = "str" | "bool" | "rune" | "char"
@@ -256,15 +254,13 @@ module_decl = { doc_comment } "module" module_path ";" ;
        import math;        then:   math.sin(x)                            *)
 import_decl  = { doc_comment } "import" module_path ";" ;
 
-item        = decl_item | ct_if_item ;
+item        = decl_item ;
 
-(* "top_var_decl" here is "static" and "const" only. A "$if" block is not a
-   declaration, so it takes no doc comments or attributes. *)
 decl_item   = leading ( type_decl | impl_decl | func_decl | extern_decl | top_var_decl ) ;
 
 (* Doc comments and attribute lists may appear before items, struct
    fields and methods, in any order and any number. Not allowed (for now) on
-   "module" or "import" (attributes), "$if" blocks, parameters or statements. *)
+   "module" or "import" (attributes), parameters or statements. *)
 leading     = { doc_comment | attribute_list } ;
 
 (* Examples:  $[inline]   $[align(16)]   $[packed, align(8)]
@@ -274,9 +270,9 @@ leading     = { doc_comment | attribute_list } ;
 attribute_list = attr_open attribute { "," attribute } [ "," ] "]" ;
 attribute      = ident [ "(" [ expr { "," expr } [ "," ] ] ")" ] ;
 
-type_decl   = [ "pub" ] "type" pct_ident "{" { field_decl | ct_if_field } "}" ;
+type_decl   = [ "pub" ] "type" pct_ident "{" { field_decl } "}" ;
 
-impl_decl   = "impl" type_path "{" { method_decl | ct_if_member } "}" ;
+impl_decl   = "impl" type_path "{" { method_decl } "}" ;
 
 (* A normal function declaration has a body. The separate extern_decl production
    is used for functions implemented outside Xenon. Overloading: signature =
@@ -305,22 +301,6 @@ param_list  = param { "," param } [ "," ] ;
    to the type, for example &mut T or *mut T. *)
 param       = type "::" ( ident | wildcard ) ;
 
-(* Compile-time conditional at item level. Branches contain items. *)
-ct_if_item  = "$if" expr "{" { item } "}"
-              { "$else" "$if" expr "{" { item } "}" }
-              [ "$else" "{" { item } "}" ] ;
-
-(* "$if" is also allowed inside struct bodies and impl blocks.
-   The condition must be evaluable at compile time (semantic check). *)
-ct_if_field  = "$if" expr "{" { field_decl | ct_if_field } "}"
-               { "$else" "$if" expr "{" { field_decl | ct_if_field } "}" }
-               [ "$else" "{" { field_decl | ct_if_field } "}" ] ;
-
-ct_if_member = "$if" expr "{" { method_decl | ct_if_member } "}"
-               { "$else" "$if" expr "{" { method_decl | ct_if_member } "}" }
-               [ "$else" "{" { method_decl | ct_if_member } "}" ] ;
-
-
 (* ----------------------------------------------------------------------
    6. STATEMENTS
    ---------------------------------------------------------------------- *)
@@ -338,7 +318,6 @@ stmt        = var_decl
             | unsafe_block
             | "break" ";"
             | "continue" ";"
-            | ct_if_stmt
             | block
             | expr_stmt ;
 
@@ -363,11 +342,6 @@ incdec_stmt = ( ( "++" | "--" ) place
               | place ( "++" | "--" ) ) ";" ;
 
 return_stmt = "return" [ expr ] ";" ;
-
-(* Compile-time conditional at statement level. Branches contain statements. *)
-ct_if_stmt  = "$if" expr block
-              { "$else" "$if" expr block }
-              [ "$else" block ] ;
 
 (* Runtime control flow. *)
 if_stmt     = "if" expr block { "else" "if" expr block } [ "else" block ] ;
@@ -395,7 +369,7 @@ do_while_stmt = "do" block "while" expr ";" ;
 
 do_stmt     = "do" ( type | "auto" ) "::" decl_name "in" expr block ;
 
-(* In the condition of if/while/$if, and in the expression after "in" of a do
+(* In the condition of if/while, and in the expression after "in" of a do
    loop, a braced struct or typed array literal must be wrapped in parentheses,
    otherwise "{" is ambiguous between literal and block. *)
 
@@ -479,8 +453,8 @@ field_init  = ident ":" expr ;
    assigns. *)
 
 (* Intrinsics whose arguments are not all ordinary expressions get
-   dedicated productions. The parser recognizes them by the exact text of a
-   ct_ident token, so no type-vs-expression guessing is needed.
+   dedicated productions. They have distinct intrinsic tokens, so no
+   type-vs-expression guessing is needed.
        $sizeof(%Particle)    $cast(f64, n)    $ref(electron)
    Every OTHER "$name(...)" is parsed as an ordinary call; unknown names are
    reported by name resolution, not by the parser. *)

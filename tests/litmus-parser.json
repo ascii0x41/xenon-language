@@ -8,6 +8,11 @@
       "tags": ["parser", "regression"]
     },
     {
+      "name": "parser.intrinsics_are_separate_from_dollar_calls",
+      "file": "tests/lexer/lexer_intrinsics.xe",
+      "tags": ["parser", "intrinsics"]
+    },
+    {
       "name": "parser.shared_paths_and_trailing_commas",
       "file": "tests/parser/parser_conflicts.xe",
       "tags": ["parser", "paths", "types", "commas", "docs"]

@@ -9,6 +9,12 @@
       "tags": ["lexer", "keywords"]
     },
     {
+      "name": "lexer.intrinsics_have_dedicated_tokens",
+      "file": "tests/lexer/lexer_intrinsics.xe",
+      "stdout_contains": ["Intrinsic \"$alignof\"", "Intrinsic \"$bitcast\"", "CtIdent \"$println\"", "CtIdent \"$PI\""],
+      "tags": ["lexer", "intrinsics"]
+    },
+    {
       "name": "lexer.mod_and_modulo_are_identifiers",
       "file": "tests/parser/parser_unsafe_extern.xe",
       "stdout_contains": ["Identifier \"mod\"", "Identifier \"modulo\""],

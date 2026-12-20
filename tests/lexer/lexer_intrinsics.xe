@@ -1,0 +1,5 @@
+func main() {
+    let usize :: alignment = $alignof(f64);
+    let f32 :: one = $bitcast(f32, 0x3F800000u32);
+    $println($PI);
+}

@@ -701,22 +701,18 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
             advance(); expr = ast::ExpressionPtr(ast::make_NullptrLit(token.span)); break;
         case lexer::TokenKind::Self:
             advance(); expr = ast::ExpressionPtr(ast::make_SelfExpr(token.span)); break;
-        case lexer::TokenKind::CtIdent:
-            if (text(token) == "$sizeof" || text(token) == "$alignof" ||
-                text(token) == "$cast" || text(token) == "$bitcast" ||
-                text(token) == "$saturate" || text(token) == "$truncate" ||
-                text(token) == "$min" || text(token) == "$max" ||
-                text(token) == "$tiny" || text(token) == "$epsilon" ||
-                text(token) == "$ref" || text(token) == "$ptr") {
-                auto intrinsic = parse_intrinsic_expr();
-                if (!intrinsic) { --depth_; return intrinsic.error(); }
-                expr = std::move(intrinsic.value());
-            } else {
-                auto path = parse_name();
-                if (!path) { --depth_; return path.error(); }
-                expr = ast::ExpressionPtr(ast::make_NameRef(path.value()->span, std::move(path.value())));
-            }
+        case lexer::TokenKind::Intrinsic: {
+            auto intrinsic = parse_intrinsic_expr();
+            if (!intrinsic) { --depth_; return intrinsic.error(); }
+            expr = std::move(intrinsic.value());
             break;
+        }
+        case lexer::TokenKind::CtIdent: {
+            auto path = parse_name();
+            if (!path) { --depth_; return path.error(); }
+            expr = ast::ExpressionPtr(ast::make_NameRef(path.value()->span, std::move(path.value())));
+            break;
+        }
         case lexer::TokenKind::Identifier:
         case lexer::TokenKind::PctIdent: {
             auto path = parse_name();

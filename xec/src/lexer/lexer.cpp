@@ -1,4 +1,5 @@
 #include "lexer/lexer.h"
+#include "lexer/lexer_tables.h"
 
 #include <unordered_set>
 #include <unordered_map>
@@ -109,9 +110,11 @@ void Lexer::scan_sigiled(TokenStream& out, std::vector<diagnostics::Diagnostic>&
     while (ident_continue(peek())) ++current_;
     std::string_view lexeme=text_.substr(start_+1,current_-start_-1);
     if (lexeme.empty()) return;
+    const std::string_view sigiled_lexeme = text_.substr(start_, current_ - start_);
     const TokenKind kind = pct ? TokenKind::PctIdent :
         lexeme == "if" ? TokenKind::CtIf :
-        lexeme == "else" ? TokenKind::CtElse : TokenKind::CtIdent;
+        lexeme == "else" ? TokenKind::CtElse :
+        INTRINSICS.contains(sigiled_lexeme) ? TokenKind::Intrinsic : TokenKind::CtIdent;
     out.push_back(Token{kind,source::Span{source_.id(),start_,current_},{},NumericBase::Decimal,lexeme,{}});
 }
 
