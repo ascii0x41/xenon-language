@@ -1,4 +1,4 @@
-# Xenon v0.1.3
+# Xenon v0.1.4
 
 ## Getting Started With Xenon
 
@@ -6,10 +6,10 @@
 
 - **Python 3**
 - **CMake**
-- **Clang**
-- **LLVM**
+- **A C compiler** (Clang recommended)
 
-> Python and CMake are only needed to build the compiler, not to use it.
+> Python and CMake are only needed to build `xec`. The C compiler is used by
+> `xec` to compile generated C and the runtime into Xenon executables.
 
 ### Build the compiler
 

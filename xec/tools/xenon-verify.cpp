@@ -5,10 +5,12 @@
 #include "semantic/analyser/analyser.h"
 
 #include <climits>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -49,19 +51,23 @@ int main(int argc, char* argv[]) {
         const std::filesystem::path runtime_path =
             std::filesystem::path(XENON_SOURCE_DIR) / "environments/hosted/runtime.xe";
 
-        std::vector<parser::ParserOutput> parsed_files;
-        parsed_files.reserve(2);
-        auto parsed_source = parse_file(source_path, diagnostics);
-        if (parsed_source) {
-            parsed_files.push_back(std::move(*parsed_source));
-        }
-        auto runtime = parse_file(runtime_path, diagnostics);
-        if (runtime) {
-            parsed_files.push_back(std::move(*runtime));
+        std::vector<std::filesystem::path> paths{source_path};
+        std::error_code equivalent_error;
+        if (!std::filesystem::equivalent(source_path, runtime_path, equivalent_error) ||
+            equivalent_error) {
+            paths.push_back(runtime_path);
         }
 
-        bool success = parsed_source.has_value() && runtime.has_value() &&
-                       parsed_files.size() == 2 && !diagnostics.has_errors();
+        std::vector<parser::ParserOutput> parsed_files;
+        parsed_files.reserve(paths.size());
+        for (const std::filesystem::path& path : paths) {
+            auto parsed = parse_file(path, diagnostics);
+            if (parsed) {
+                parsed_files.push_back(std::move(*parsed));
+            }
+        }
+
+        bool success = parsed_files.size() == paths.size() && !diagnostics.has_errors();
         if (success) {
             semantic::AnalyserInput input;
             input.target = {
@@ -69,7 +75,6 @@ int main(int argc, char* argv[]) {
                 8,
                 0
             };
-            const std::vector<std::filesystem::path> paths{source_path, runtime_path};
             input.units.reserve(parsed_files.size());
             for (std::size_t i = 0; i < parsed_files.size(); ++i) {
                 const source::FileID file = source::g_source_file_manager.load(paths[i]);

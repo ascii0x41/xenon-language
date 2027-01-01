@@ -19,8 +19,9 @@ namespace xenon::config {
         std::vector<std::string> returns;
     };
 
-    // Required signatures use the Xenon type spelling. The parser validates the
-    // path, delimiters, and type-shaped token sequence, not type semantics.
+    // Required signatures put accepted return types before `::`, followed by
+    // a module-qualified function name and Xenon-style `type :: name` params.
+    // The parser validates spelling and structure, not type semantics.
     std::optional<RequiredFn> parse_required_function(std::string_view text, std::string* error = nullptr);
 
     struct Environment {

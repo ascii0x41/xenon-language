@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(
     XenonCompiler
-    VERSION 0.1.3
+    VERSION 0.1.4
     LANGUAGES CXX
 )
 
@@ -299,7 +299,7 @@ if(XENON_BUILD_TOOLS)
 
     add_test(
         NAME xenon-verify-sample-particles
-        COMMAND xenon-verify "${PROJECT_SOURCE_DIR}/tests/parser/sample_particles.xe"
+        COMMAND xenon-verify "${PROJECT_SOURCE_DIR}/tests/sample_particles.xe"
     )
 endif()
 

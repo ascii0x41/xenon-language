@@ -55,7 +55,7 @@ disagreement instead of guessing.
 
   ```toml
   [toolchain]
-  version = "0.1.0"
+  version = "0.1.4"
 
   [targets.x86_64-linux]
   llvm_triple   = "x86_64-unknown-linux-gnu"
@@ -83,12 +83,12 @@ disagreement instead of guessing.
   ```toml
   name = "hosted"
   required_functions = [
-      "main.main(usize, **u8) -> i32 | void",
+      "i32 | void :: main.main(usize :: argc, **u8 :: argv)",
   ]
   required_hooks = ["xenon__panic", "xenon__exit", "xenon__print"]
   ```
 
-  - `required_functions`: signatures in Xenon syntax. `|` in the return position lists the accepted return types. The matching rules are in Functions › Required functions.
+  - `required_functions`: return types appear before `::`, followed by the module-qualified function name and Xenon-style parameter declarations. `|` lists accepted return types.
   - `required_hooks`: the C symbols the environment's `libruntime.c` must define (see The C runtime).
 - [ ] `runtime.xe` is the environment's global-scope runtime file (see Runtime). `libruntime.c` and `libruntime.h` are its C half (see The C runtime).
 
@@ -103,13 +103,13 @@ disagreement instead of guessing.
   | `null_address` | yes | The address of a null pointer (see Memory › Null). |
   | `environment` | yes | The environment this target belongs to. v0.1: `"hosted"`. |
   | `cpu` | no | The CPU model, selecting the instruction set. |
-  | `entry_arguments` | no | Default `true`. When `false`, the target passes no program arguments and the entry is `main.main() -> i32 | void`. |
+  | `entry_arguments` | no | Default `true`. When `false`, the target passes no program arguments and the entry is `i32 | void :: main.main()`. |
 
 - [ ] Floating point is not configurable. Every target provides IEEE 754 binary32 and binary64 with the semantics in Primitives, and a project cannot change that.
 
 ### The C runtime (`libruntime.c`)
 
-- [ ] The toolchain turns the program's `.xe` files into LLVM IR and compiles them together with the environment's `libruntime.c`, using a C compiler for the target's triple. The C file is the platform-specific part of the runtime, and it has two jobs: implementing the hooks, and calling the program's entry function.
+- [ ] The toolchain lowers the program's `.xe` files to C source and compiles that source together with the environment's `libruntime.c`, using a C compiler for the target's triple. The C file is the platform-specific part of the runtime, and it has two jobs: implementing the hooks, and calling the program's entry function.
 - [ ] One `libruntime.c` serves every target of its environment. Differences between targets are handled in C, with the compiler's own predefined macros (`_WIN32`, `__linux__`) and with one macro the toolchain defines from the target: `XENON_ENTRY_ARGUMENTS`, which is `1` or `0` according to `entry_arguments`.
 - [ ] `libruntime.h` declares everything the two halves share: the hooks, the entry function, and the typedefs `XenonChar` and `XenonRune`. The toolchain adds the environment's directory to the include path, so `libruntime.c` writes `#include "libruntime.h"`.
 
@@ -186,7 +186,7 @@ disagreement instead of guessing.
 ### Planned: freestanding targets
 
 - [ ] Not in v0.1. Bare-metal targets such as microcontrollers are the intended second environment, `freestanding`: no operating system, no standard output, no exit status. The language already has what such programs need (raw pointers, `unsafe`, volatile access, `$[layout("C")]`, `extern`). What the toolchain would still need to define:
-  - the entry contract, probably `main.main() -> void` marked `$[noreturn]`. An Arduino-style `setup()` and `loop()` would be a further environment
+  - the entry contract, probably `void :: main.main()` marked `$[noreturn]`. An Arduino-style `setup()` and `loop()` would be a further environment
   - startup code and a linker script: the vector table, the initial stack pointer, initialising data and zeroing `.bss`, then calling the entry function. One `libruntime.c` per environment cannot hold startup code for every chip, so freestanding targets would need per-target `c_source` and `linker_script` keys
   - the compiler's builtins library, for CPUs without hardware floating point or 64-bit division
   - the math functions `sqrt` and `exp`, either from a math library or as compiler intrinsics
@@ -198,14 +198,14 @@ disagreement instead of guessing.
 # Excerpt: Functions > Required functions
 
 - [ ] Required functions
-  - The language does not require `main`. The selected environment's `required_functions` list names the functions a program must define, with their signatures (see Compiler Toolchain › Environments). An omitted return type means `void`.
-  - The `hosted` environment requires `main.main(usize, **u8) -> i32 | void`:
+  - The language does not require `main`. The selected environment's `required_functions` list names the functions a program must define, with their signatures (see Compiler Toolchain › Environments). Return types are explicit.
+  - The `hosted` environment requires `i32 | void :: main.main(usize :: argc, **u8 :: argv)`:
     - the argument count, and a pointer to the first of that many arguments
     - each argument is the operating system's own NUL-terminated byte string, unchanged. No encoding is guaranteed, so arguments are not `str`. Reading them requires `unsafe`.
     - the return value is the process exit code. A `void` `main` exits with code 0.
-  - On a hosted target that passes no program arguments (Windows in v0.1), the entry is `main.main() -> i32 | void` (see Compiler Toolchain › Targets).
+  - On a hosted target that passes no program arguments (Windows in v0.1), the entry is `i32 | void :: main.main()` (see Compiler Toolchain › Targets).
   - An entry is the widest signature the environment calls. A program may omit trailing parameters, so `main()`, `main(usize)` and `main(usize, **u8)` all satisfy the hosted entry. Parameters may not be retyped, reordered or added. The return type must be one the entry lists.
-  - Attributes are not part of a signature: a `$[noreturn]` function with return type `void` satisfies `-> void`.
+  - Attributes are not part of a signature: a `$[noreturn]` function with return type `void` satisfies a `void` requirement.
 
 ---
 

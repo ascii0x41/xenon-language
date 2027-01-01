@@ -66,5 +66,5 @@ func void :: main() {
 
     let auto :: force = coulomb_force($ref(electron), $ref(proton));
 
-    update_particle($ref(electron), $ref(force));
+    update_particle($ref(mut electron), $ref(force));
 }

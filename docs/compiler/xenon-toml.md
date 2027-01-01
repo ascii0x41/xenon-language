@@ -45,7 +45,8 @@ target = "targets/custom-linux.toml"
 ```
 
 The local file must not have a table header or a `name` key. Its file stem is
-the target name. A target defines its LLVM triple, pointer width, null address,
+the target name. A target defines its compiler target triple (`llvm_triple`),
+pointer width, null address,
 and environment, with optional `cpu` and `entry_arguments` values. The target
 selects the environment; the project cannot select or override an environment.
 The selected environment supplies the runtime files, required functions, and

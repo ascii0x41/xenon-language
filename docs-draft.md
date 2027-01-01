@@ -276,7 +276,7 @@
 - [ ] Creating pointers, pointer arithmetic, pointer comparison and pointer conversions do not require `unsafe`.
 - [ ] An `unsafe` block is an ordinary block: it introduces a scope.
 - [ ] `unsafe` disables no checks. Bounds checks, overflow checks, null-dereference checks and cast checks all still apply.
-- [ ] The separate `unsafe func` declaration form is not established by the 0.1.3 EBNF and must not be assumed until decided separately.
+- [ ] The separate `unsafe func` declaration form is not established by the 0.1.4 EBNF and must not be assumed until decided separately.
 - [ ] The body of an ordinary function is not implicitly unsafe: unsafe operations inside it still require an `unsafe` block.
 - [ ] An `unsafe` block that contains no unsafe operation produces a warning.
 
@@ -609,14 +609,14 @@
   - A binding must be assigned as a whole before any field or element is written. Use a struct or array literal.
 
 - [ ] `static`
-  - Static declarations inside `impl` blocks are not settled in the 0.1.3 grammar and are not implemented here. Do not add syntax until a separate language-design decision defines it.
+  - Static declarations inside `impl` blocks are not settled in the 0.1.4 grammar and are not implemented here. Do not add syntax until a separate language-design decision defines it.
 
 - [ ] `const`
   - `[pub] const T :: NAME = expr;` declares an ordinary immutable constant value.
   - `[pub] const T :: $NAME = expr;` declares a compile-time constant, available in constant-expression contexts.
   - Allowed wherever a declaration is allowed:
     - at module level (and in global-scope files): ordinary names inside the module, `path.NAME` from another module; `$NAME` is available as a compile-time constant
-    - `const` semantics inside an `impl` block are unresolved and are not established by 0.1.3; do not assume `%Type.$NAME` syntax.
+    - `const` semantics inside an `impl` block are unresolved and are not established by 0.1.4; do not assume `%Type.$NAME` syntax.
     - inside a function body: visible from the declaration to the end of the block, like `let`
   - The type must be written explicitly; `auto` is not allowed. A reference type is not allowed.
   - There are no untyped constants: a constant always has its declared type, and follows the normal conversion rules wherever it is used. `let f32 :: x = $NaN;` is an error because `$NaN` is `f64`; use `$NaN32`.
@@ -744,14 +744,14 @@
   - Method calls apply the receiver rule (see Types › Methods) first, then these rules to the remaining arguments.
 
 - [ ] Required functions
-  - The language does not require `main`. The selected environment's `required_functions` list names the functions a program must define, with their signatures (see Compiler Toolchain › Environments). An omitted return type means `void`.
-  - The `hosted` environment requires `main.main(usize, **u8) -> i32 | void`:
+  - The language does not require `main`. The selected environment's `required_functions` list names the functions a program must define, with their signatures (see Compiler Toolchain › Environments). Return types are explicit.
+  - The `hosted` environment requires `i32 | void :: main.main(usize :: argc, **u8 :: argv)`:
     - the argument count, and a pointer to the first of that many arguments
     - each argument is the operating system's own NUL-terminated byte string, unchanged. No encoding is guaranteed, so arguments are not `str`. Reading them requires `unsafe`.
     - the return value is the process exit code. A `void` `main` exits with code 0.
-  - On a hosted target that passes no program arguments (Windows in v0.1), the entry is `main.main() -> i32 | void` (see Compiler Toolchain › Targets).
+  - On a hosted target that passes no program arguments (Windows in v0.1), the entry is `i32 | void :: main.main()` (see Compiler Toolchain › Targets).
   - An entry is the widest signature the environment calls. A program may omit trailing parameters, so `main()`, `main(usize)` and `main(usize, **u8)` all satisfy the hosted entry. Parameters may not be retyped, reordered or added. The return type must be one the entry lists.
-  - Attributes are not part of a signature: a `$[noreturn]` function with return type `void` satisfies `-> void`.
+  - Attributes are not part of a signature: a `$[noreturn]` function with return type `void` satisfies a `void` requirement.
 
 ---
 
@@ -838,7 +838,7 @@
 ### Constructors that protect invariants
 
 - [ ] A type with a private field can only be built by a struct literal inside its own module.
-  Static function syntax and static/const semantics inside `impl` blocks are not decided for 0.1.3, so no constructor declaration is specified here.
+  Static function syntax and static/const semantics inside `impl` blocks are not decided for 0.1.4, so no constructor declaration is specified here.
 
   ```
   module verification.age;
@@ -1087,7 +1087,7 @@
 - [ ] `xec` finds the installation from its own location: the installation directory is the parent of the directory that contains `xec`. The installation can therefore be moved or copied without reconfiguring anything.
 - [ ] Every environment directory has the same four fixed file names: `environment.toml`, `runtime.xe`, `libruntime.c` and `libruntime.h`.
 - [ ] `stdlib/` holds one directory per standard-library module (see Modules › Discovery). It is empty in v0.1.
-- [ ] The Xenon 0.1.3 standard library is empty. Runtime-provided functions are separate from standard-library modules and must not be presented as stdlib modules.
+- [ ] The Xenon 0.1.4 standard library is empty. Runtime-provided functions are separate from standard-library modules and must not be presented as stdlib modules.
 
 ### Configuration (`config/config.toml`)
 
@@ -1095,7 +1095,7 @@
 
   ```toml
   [toolchain]
-  version = "0.1.0"
+  version = "0.1.4"
 
   [targets.x86_64-linux]
   llvm_triple   = "x86_64-unknown-linux-gnu"
@@ -1123,7 +1123,7 @@
   ```toml
   name = "hosted"
   required_functions = [
-      "main.main(usize, **u8) -> i32 | void",
+      "i32 | void :: main.main(usize :: argc, **u8 :: argv)",
   ]
   required_hooks = [
     "xenon__panic",
@@ -1138,7 +1138,7 @@
   ]
   ```
 
-  - `required_functions`: signatures in Xenon syntax. `|` in the return position lists the accepted return types. The matching rules are in Functions › Required functions.
+  - `required_functions`: return types appear before `::`, followed by the module-qualified function name and Xenon-style parameter declarations. `|` lists accepted return types.
   - `required_hooks`: the C symbols the environment's `libruntime.c` must define (see The C runtime).
 - [ ] `runtime.xe` is the environment's global-scope runtime file (see Runtime). `libruntime.c` and `libruntime.h` are its C half (see The C runtime).
 
@@ -1153,13 +1153,13 @@
   | `null_address` | yes | The address of a null pointer (see Memory › Null). |
   | `environment` | yes | The environment this target belongs to. v0.1: `"hosted"`. |
   | `cpu` | no | The CPU model, selecting the instruction set. |
-  | `entry_arguments` | no | Default `true`. When `false`, the target passes no program arguments and the entry is `main.main() -> i32 | void`. |
+  | `entry_arguments` | no | Default `true`. When `false`, the target passes no program arguments and the entry is `i32 | void :: main.main()`. |
 
 - [ ] Floating point is not configurable. Every target provides IEEE 754 binary32 and binary64 with the semantics in Primitives, and a project cannot change that.
 
 ### The C runtime (`libruntime.c`)
 
-- [ ] The toolchain turns the program's `.xe` files into LLVM IR and compiles them together with the environment's `libruntime.c`, using a C compiler for the target's triple. The C file is the platform-specific part of the runtime, and it has two jobs: implementing the hooks, and calling the program's entry function.
+- [ ] The toolchain lowers the program's `.xe` files to C source and compiles that source together with the environment's `libruntime.c`, using a C compiler for the target's triple. The C file is the platform-specific part of the runtime, and it has two jobs: implementing the hooks, and calling the program's entry function.
 - [ ] One `libruntime.c` serves every target of its environment. Differences between targets are handled in C, with the compiler's own predefined macros (`_WIN32`, `__linux__`) and with one macro the toolchain defines from the target: `XENON_ENTRY_ARGUMENTS`, which is `1` or `0` according to `entry_arguments`.
 - [ ] `libruntime.h` declares everything the two halves share: the hooks, the entry function, and the typedefs `XenonChar` and `XenonRune`. The toolchain adds the environment's directory to the include path, so `libruntime.c` writes `#include "libruntime.h"`.
 
@@ -1236,7 +1236,7 @@
 ### Planned: freestanding targets
 
 - [ ] Not in v0.1. Bare-metal targets such as microcontrollers are the intended second environment, `freestanding`: no operating system, no standard output, no exit status. The language already has what such programs need (raw pointers, `unsafe`, volatile access, `$[layout("C")]`, `extern`). What the toolchain would still need to define:
-  - the entry contract, probably `main.main() -> void` marked `$[noreturn]`. An Arduino-style `setup()` and `loop()` would be a further environment
+  - the entry contract, probably `void :: main.main()` marked `$[noreturn]`. An Arduino-style `setup()` and `loop()` would be a further environment
   - startup code and a linker script: the vector table, the initial stack pointer, initialising data and zeroing `.bss`, then calling the entry function. One `libruntime.c` per environment cannot hold startup code for every chip, so freestanding targets would need per-target `c_source` and `linker_script` keys
   - the compiler's builtins library, for CPUs without hardware floating point or 64-bit division
   - the math functions `sqrt` and `exp`, either from a math library or as compiler intrinsics

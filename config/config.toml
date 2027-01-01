@@ -3,10 +3,10 @@
 
 [toolchain]
 # Toolchain version, in major.minor.patch form.
-version = "0.1.0"
+version = "0.1.4"
 
 # Target properties:
-# - llvm_triple: required LLVM target triple.
+# - llvm_triple: required target triple passed to the C compiler.
 # - pointer_width: required pointer width, 16, 32, or 64 bits.
 # - null_address: required address representing a null pointer.
 # - environment: required environment directory name.
@@ -16,7 +16,7 @@ version = "0.1.0"
 # Each [targets.<name>] table defines a compilation target.
 # build.target in xenon.toml uses the table name, for example "x86_64-linux".
 [targets.x86_64-linux]
-# LLVM target triple for code generation.
+# Target triple passed to the C compiler.
 llvm_triple = "x86_64-unknown-linux-gnu"
 # Width in bits of usize, isize, references, and raw pointers.
 pointer_width = 64

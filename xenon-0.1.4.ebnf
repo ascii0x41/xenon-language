@@ -1,5 +1,5 @@
 (* ======================================================================
-   Xenon 0.1.3 - Grammar draft
+   Xenon 0.1.4 - Grammar draft
    ======================================================================
 
    Notation
@@ -14,7 +14,7 @@
 
    Status tags used in comments
           agreed in design discussion
-     [FROM SAMPLE]  inferred from the 0.1.3 sample file only
+     [FROM SAMPLE]  inferred from the 0.1.4 sample file only
      [PROVISIONAL]  not designed yet, placeholder so the grammar is complete
      [OPEN]         a decision is needed before this can be final
    ====================================================================== *)
@@ -479,7 +479,7 @@ place       = postfix_expr | "*" place ;
 
 
 (* ======================================================================
-   // APPENDIX - the 0.1.3 sample, rewritten for this grammar
+   // APPENDIX - the 0.1.4 sample, rewritten for this grammar
    // (parses with the productions above; a useful first parser test)
 
    module main;

@@ -19,7 +19,7 @@ private:
     const config::ResolvedConfig& config_;
 
     bool verify_pointer_width() const;
-    bool write_llvm_ir(const std::filesystem::path& output_directory);
+    bool write_c_source(const std::filesystem::path& output_directory);
     bool compile_environment_c_source(const std::filesystem::path& output_directory);
 };
 

@@ -6,7 +6,7 @@ This document fixes the structure of the semantic phase before any code exists:
 what each layer owns, what the typed AST looks like, what the analyser does in
 which order, and what codegen may rely on. It is derived from:
 
-- the frontend grammar (`xenon-0.1.3.ebnf`, the 95b3e6b2 revision),
+- the frontend grammar (`xenon-0.1.4.ebnf`, the 95b3e6b2 revision),
 - `docs-draft.md` (the a324ca74 revision; chapters Conversions, Expressions,
   Statements, Bindings, Types, Functions, Modules, Compiler Toolchain),
 - the old `types.h`, which is treated as a source of ideas, not as a base.
@@ -43,7 +43,7 @@ semantic/
   typed_ast/     typed nodes, factories, dump (for golden tests)
   analyser/      analyser.h  analyser_result.h  passes, expression checker,
                  overload resolution, constant evaluator, intrinsics table
-codegen/       typed AST to LLVM IR
+codegen/       typed AST to C source
 ```
 
 | Layer | May depend on |
@@ -75,7 +75,7 @@ analyse(inputs, Target)  ->  result::Output<Program>
   environment's `runtime.xe` is passed like any other global-scope file, flagged as
   the runtime. [SPEC]
 - [OPEN-2] The environment's `required_functions` (for example
-  `main.main(usize, **u8) -> i32 | void`) must also reach the analyser, or the driver
+  `i32 | void :: main.main(usize :: argc, **u8 :: argv)`) must also reach the analyser, or the driver
   checks the entry point itself. The draft says the analyser checks it.
 - Output: a `Program` (section 9.5) plus diagnostics. `result::Result<T>` is used
   inside passes and `result::Output<...>` for the phase, as elsewhere. Diagnostic
@@ -236,8 +236,9 @@ float (`f32`/`f64` exactly), bool, char and rune as integers, `str` bytes, struc
 array aggregates, pointer (an address of pointer width, because
 `$cast(*T, usize_const)` is a constant expression), and null.
 
-[OPEN-5] Recommendation: use LLVM's `APInt` and `APFloat` for the arithmetic, since
-the draft requires exact IEEE results without hardware floats.
+[OPEN-5] Recommendation: use a backend-independent arithmetic layer for integers and
+IEEE floating-point values, since the draft requires exact IEEE results without
+relying on the C backend's implementation details.
 
 The evaluator (in `analyser/`, since it walks typed expressions) implements [SPEC]:
 
@@ -309,8 +310,8 @@ evaluation is a compile error.
 Everything else is ordinary: any other `$name(...)` is a call to a `$`-named function
 if one exists, else an unknown-name error. `sqrt`, `mod`, `modulo`, `println`, the
 `$PI`-style constants and the extern hooks are all ordinary declarations in
-`runtime.xe`; codegen may map some to LLVM intrinsics, but the analyser sees plain
-functions and constants.
+`runtime.xe`; codegen may emit direct C expressions or builtin calls for selected
+functions, but the analyser sees plain functions and constants.
 
 [OPEN-11] Members the language defines on built-in types (for example `s.length()` on
 `str`) need their own small table. The draft mentions it but I have not seen the list.
@@ -493,7 +494,7 @@ Each numbered item is also a natural unit for a Copilot task.
 | 2 | Does the analyser receive the environment's `required_functions`? | yes, as structured data next to `Target` |
 | 3 | `$if` condition scoping; are unselected branches checked? | conditions use only constants outside any `$if`; unselected branches are parsed only |
 | 4 | Default struct layout: reorder or not | no reordering in v0.1, documented as unspecified |
-| 5 | Arithmetic library for constants | LLVM `APInt` / `APFloat` |
+| 5 | Arithmetic library for constants | Backend-independent integer and IEEE arithmetic |
 | 6 | Path ambiguity between module `a.b` and item `b` of module `a` | longest imported module prefix wins; error on a clash |
 | 7 | Names: interned ids or owned `std::string` | interned ids, decided once for symbols and nodes |
 | 8 | What `range(...)` is, and the count-loop typed node | a dedicated `CountLoop` node |

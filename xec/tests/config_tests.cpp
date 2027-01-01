@@ -74,13 +74,13 @@ namespace {
 
     std::string valid_toolchain(std::string_view extra_toolchain = "",
                                 std::string_view targets = {}) {
-        return "[toolchain]\nversion = \"0.1.3\"\n" + std::string(extra_toolchain) +
+        return "[toolchain]\nversion = \"0.1.4\"\n" + std::string(extra_toolchain) +
                "\n" + (targets.empty() ? target_table() : std::string(targets));
     }
 
     void write_environment(const fs::path& root, std::string_view name = "hosted",
                            std::string_view functions =
-                               "required_functions = [\"main.main(usize, **u8) -> i32 | void\"]\n",
+                               "required_functions = [\"i32 | void :: main.main(usize :: argc, **u8 :: argv)\"]\n",
                            std::string_view hooks =
                                "required_hooks = [\"xenon__panic\", \"xenon__exit\"]\n",
                            std::string_view extra = "") {
@@ -111,7 +111,7 @@ namespace {
         const fs::path config = temporary.path() / "config.toml";
         write_file(config, valid_toolchain());
         Toolchain loaded = load_toolchain_config(config);
-        require(loaded.version == "0.1.3", "toolchain version was not loaded");
+        require(loaded.version == "0.1.4", "toolchain version was not loaded");
         require(loaded.targets.at("test-linux").entry_arguments, "entry_arguments must default to true");
 
         write_file(config, valid_toolchain("", target_table("entry_arguments = false\n")));
@@ -177,25 +177,37 @@ null_address = 0
 
     void test_required_function_parsing() {
         std::string parse_error;
-        const auto parsed = parse_required_function("main.main(usize, **u8) -> i32 | void", &parse_error);
+        const auto parsed = parse_required_function(
+            "i32 | void :: main.main(usize :: argc, **u8 :: argv,)", &parse_error);
         require(parsed.has_value(), "valid required function was rejected: " + parse_error);
         require(parsed->module_path == std::vector<std::string>{"main"}, "module path was parsed incorrectly");
         require(parsed->name == "main", "function name was parsed incorrectly");
         require(parsed->params == std::vector<std::string>({"usize", "**u8"}), "parameter types were parsed incorrectly");
         require(parsed->returns == std::vector<std::string>({"i32", "void"}), "return alternatives were parsed incorrectly");
 
-        const auto void_default = parse_required_function("app.start()");
-        require(void_default && void_default->returns == std::vector<std::string>{"void"},
-                "omitted return type must default to void");
+        const auto void_return = parse_required_function("void :: app.start()");
+        require(void_return && void_return->returns == std::vector<std::string>{"void"},
+                "explicit void return type was not parsed");
 
-        const auto nested_type = parse_required_function("app.run(&mut pkg.%Record, [4]f64) -> bool");
+        const auto void_pointer = parse_required_function("*void :: app.ptr(*mut void :: ptr)");
+        require(void_pointer && void_pointer->params == std::vector<std::string>{"*mut void"},
+                "raw pointers to void should be valid signature types");
+
+        const auto nested_type = parse_required_function(
+            "bool :: app.run(&mut pkg.%Record :: record, [4]f64 :: values)");
         require(nested_type && nested_type->params.size() == 2, "nested Xenon type spelling was rejected");
 
         std::string reason;
         require(!parse_required_function("broken", &reason), "malformed required function was accepted");
-        require(!parse_required_function("main::main()", &reason), "non-Xenon qualified path was accepted");
-        require(!parse_required_function("main.main(i32,) -> void", &reason), "trailing empty parameter was accepted");
-        require(!parse_required_function("main.main([@@]i32)", &reason),
+        require(!parse_required_function("i32 :: main::main()", &reason),
+                "non-Xenon qualified path was accepted");
+        require(!parse_required_function("main.main() -> void", &reason),
+                "legacy return-type suffix syntax was accepted");
+        require(!parse_required_function("i32 :: main.main(i32)", &reason),
+                "parameter without a declaration name was accepted");
+        require(!parse_required_function("i32 :: main.main(void :: value)", &reason),
+                "void was accepted as a parameter type");
+        require(!parse_required_function("i32 :: main.main([@@]i32 :: values)", &reason),
                 "invalid array-type expression characters were accepted");
     }
 
@@ -210,16 +222,16 @@ null_address = 0
 
         const fs::path directory = temporary.path() / "environments" / "hosted";
         write_file(directory / "environment.toml",
-                   "name = \"hosted\"\nrequired_functions = [\"main.main()\"]\n"
+                   "name = \"hosted\"\nrequired_functions = [\"void :: main.main()\"]\n"
                    "required_hooks = []\nunknown = true\n");
         expect_config_error([&] { (void)load_environment(directory); }, "unknown key 'unknown'");
 
         write_file(directory / "environment.toml",
-                   "name = \"elsewhere\"\nrequired_functions = [\"main.main()\"]\nrequired_hooks = []\n");
+                   "name = \"elsewhere\"\nrequired_functions = [\"void :: main.main()\"]\nrequired_hooks = []\n");
         expect_config_error([&] { (void)load_environment(directory); }, "does not match its directory name");
 
         write_file(directory / "environment.toml",
-                   "required_functions = [\"main.main()\"]\nrequired_hooks = []\n");
+                   "required_functions = [\"void :: main.main()\"]\nrequired_hooks = []\n");
         expect_config_error([&] { (void)load_environment(directory); }, "missing required key 'name'");
 
         write_file(directory / "environment.toml",
@@ -232,17 +244,17 @@ null_address = 0
         expect_config_error([&] { (void)load_environment(directory); }, "environment.toml");
 
         write_file(directory / "environment.toml",
-                   "name = \"hosted\"\nrequired_functions = [\"main.main()\"]\n"
+                   "name = \"hosted\"\nrequired_functions = [\"void :: main.main()\"]\n"
                    "required_hooks = []\n");
         Environment no_hooks = load_environment(directory);
         require(no_hooks.required_hooks.empty(), "empty required_hooks must be accepted");
 
         write_file(directory / "environment.toml",
-                   "name = \"hosted\"\nrequired_functions = [\"main.main()\"]\n");
+                   "name = \"hosted\"\nrequired_functions = [\"void :: main.main()\"]\n");
         expect_config_error([&] { (void)load_environment(directory); }, "missing required key 'required_hooks'");
 
         write_file(directory / "environment.toml",
-                   "name = \"hosted\"\nrequired_functions = [\"main.main()\"]\nrequired_hooks = []\n");
+                   "name = \"hosted\"\nrequired_functions = [\"void :: main.main()\"]\nrequired_hooks = []\n");
         fs::remove(directory / "runtime.xe");
         expect_config_error([&] { (void)load_environment(directory); }, "runtime.xe");
         write_file(directory / "runtime.xe", "");
@@ -310,7 +322,7 @@ null_address = 0
         const fs::path install = temporary.path() / "install";
         const fs::path project = temporary.path() / "project";
         write_file(install / "config" / "config.toml",
-                   "[toolchain]\nversion = \"0.1.3\"\n" +
+                   "[toolchain]\nversion = \"0.1.4\"\n" +
                    target_table() +
                    "\n[targets.test-windows]\nllvm_triple = \"x86_64-pc-windows-msvc\"\n"
                    "pointer_width = 64\nnull_address = 0\nenvironment = \"hosted\"\n"
@@ -362,9 +374,9 @@ null_address = 0
 
         write_environment(install, "alternate");
         write_file(install / "config" / "config.toml",
-                   "[toolchain]\nversion = \"0.1.3\"\n" + target_table("entry_arguments = true\n"));
+                   "[toolchain]\nversion = \"0.1.4\"\n" + target_table("entry_arguments = true\n"));
         write_file(install / "config" / "config.toml",
-                   "[toolchain]\nversion = \"0.1.3\"\n[targets.test-linux]\n"
+                   "[toolchain]\nversion = \"0.1.4\"\n[targets.test-linux]\n"
                    "llvm_triple = \"x86_64-unknown-linux-gnu\"\npointer_width = 64\n"
                    "null_address = 0\nenvironment = \"alternate\"\n");
         args.target.reset();

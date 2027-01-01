@@ -72,7 +72,7 @@ namespace xenon::config {
             }
 
         private:
-            bool parse_type(unsigned depth) {
+            bool parse_type(unsigned depth, bool allow_void = false) {
                 if (depth >= 64) {
                     return false;
                 }
@@ -82,6 +82,7 @@ namespace xenon::config {
                 }
 
                 if (text_[position_] == '&' || text_[position_] == '*') {
+                    const bool pointer = text_[position_] == '*';
                     ++position_;
                     skip_spaces();
                     const std::size_t saved = position_;
@@ -90,7 +91,7 @@ namespace xenon::config {
                     } else {
                         position_ = saved;
                     }
-                    return parse_type(depth + 1);
+                    return parse_type(depth + 1, pointer);
                 }
 
                 if (text_[position_] == '[') {
@@ -133,10 +134,10 @@ namespace xenon::config {
                 static const std::set<std::string_view> builtin_types = {
                     "str", "u8", "u16", "u32", "u64", "usize",
                     "i8", "i16", "i32", "i64", "isize",
-                    "f32", "f64", "bool", "rune", "char"
+                    "f32", "f64", "bool", "rune", "char", "void"
                 };
                 if (builtin_types.contains(first)) {
-                    return true;
+                    return first != "void" || allow_void;
                 }
 
                 while (true) {
@@ -232,6 +233,45 @@ namespace xenon::config {
             return parts;
         }
 
+        std::optional<std::size_t> find_top_level_double_colon(std::string_view text) {
+            unsigned parentheses = 0;
+            unsigned brackets = 0;
+            unsigned braces = 0;
+            char quote = '\0';
+            bool escaped = false;
+            for (std::size_t i = 0; i + 1 < text.size(); ++i) {
+                const char c = text[i];
+                if (quote != '\0') {
+                    if (escaped) {
+                        escaped = false;
+                    } else if (c == '\\') {
+                        escaped = true;
+                    } else if (c == quote) {
+                        quote = '\0';
+                    }
+                    continue;
+                }
+                if (c == '"' || c == '\'') {
+                    quote = c;
+                    continue;
+                }
+                switch (c) {
+                    case '(': ++parentheses; break;
+                    case ')': if (parentheses > 0) --parentheses; break;
+                    case '[': ++brackets; break;
+                    case ']': if (brackets > 0) --brackets; break;
+                    case '{': ++braces; break;
+                    case '}': if (braces > 0) --braces; break;
+                    default: break;
+                }
+                if (parentheses == 0 && brackets == 0 && braces == 0 &&
+                    c == ':' && text[i + 1] == ':') {
+                    return i;
+                }
+            }
+            return std::nullopt;
+        }
+
         std::size_t matching_call_close(std::string_view text, std::size_t open) {
             unsigned parentheses = 0;
             unsigned brackets = 0;
@@ -291,16 +331,31 @@ namespace xenon::config {
         };
 
         const std::string_view text = trim(input);
-        const std::size_t open = text.find('(');
-        if (open == std::string_view::npos) {
-            return fail("expected '(' after the required function path");
+        const std::optional<std::size_t> separator = find_top_level_double_colon(text);
+        if (!separator) {
+            return fail("expected '::' between the return types and required function name");
         }
 
-        const auto path_parts = split_top_level(text.substr(0, open), '.');
+        RequiredFn function;
+        for (const std::string_view type : split_top_level(text.substr(0, *separator), '|')) {
+            if (!valid_return_type(type)) {
+                return fail(std::format("'{}' is not a valid Xenon return type spelling", type));
+            }
+            function.returns.push_back(collapse_whitespace(type));
+        }
+        if (function.returns.empty()) {
+            return fail("missing required function return type");
+        }
+
+        const std::string_view declaration = trim(text.substr(*separator + 2));
+        const std::size_t open = declaration.find('(');
+        if (open == std::string_view::npos) {
+            return fail("expected '(' after the required function name");
+        }
+        const auto path_parts = split_top_level(declaration.substr(0, open), '.');
         if (path_parts.size() < 2) {
             return fail("the function path must contain a module and function name separated by '.'");
         }
-        RequiredFn function;
         for (const std::string_view part : path_parts) {
             if (!valid_name(part)) {
                 return fail(std::format("'{}' is not a valid Xenon identifier", part));
@@ -312,43 +367,36 @@ namespace xenon::config {
         }
         function.name = std::string(path_parts.back());
 
-        const std::size_t close = matching_call_close(text, open);
+        const std::size_t close = matching_call_close(declaration, open);
         if (close == std::string_view::npos) {
             return fail("missing or unbalanced ')' in parameter list");
         }
-        const std::string_view params_text = trim(text.substr(open + 1, close - open - 1));
+        const std::string_view params_text = trim(declaration.substr(open + 1, close - open - 1));
         if (!params_text.empty()) {
-            for (const std::string_view type : split_top_level(params_text, ',')) {
+            std::vector<std::string_view> params = split_top_level(params_text, ',');
+            if (!params.empty() && params.back().empty() && params_text.back() == ',') {
+                params.pop_back();
+            }
+            for (const std::string_view parameter : params) {
+                const std::optional<std::size_t> parameter_separator =
+                    find_top_level_double_colon(parameter);
+                if (!parameter_separator) {
+                    return fail(std::format("'{}' is not a Xenon parameter declaration", parameter));
+                }
+                const std::string_view type = trim(parameter.substr(0, *parameter_separator));
+                const std::string_view name = trim(parameter.substr(*parameter_separator + 2));
                 if (!valid_type(type)) {
                     return fail(std::format("'{}' is not a valid Xenon type spelling", type));
                 }
+                if (!valid_name(name) && name != "_") {
+                    return fail(std::format("'{}' is not a valid Xenon parameter name", name));
+                }
                 function.params.push_back(collapse_whitespace(type));
-            }
-            if (function.params.empty()) {
-                return fail("malformed parameter list");
             }
         }
 
-        const std::string_view suffix = trim(text.substr(close + 1));
-        if (suffix.empty()) {
-            function.returns = {"void"};
-            return function;
-        }
-        if (!suffix.starts_with("->")) {
-            return fail("expected '->' or the end of the signature after ')'");
-        }
-        const std::string_view returns_text = trim(suffix.substr(2));
-        if (returns_text.empty()) {
-            return fail("missing return type after '->'");
-        }
-        for (const std::string_view type : split_top_level(returns_text, '|')) {
-            if (!valid_return_type(type)) {
-                return fail(std::format("'{}' is not a valid Xenon return type spelling", type));
-            }
-            function.returns.push_back(collapse_whitespace(type));
-        }
-        if (function.returns.empty()) {
-            return fail("malformed return alternatives");
+        if (!trim(declaration.substr(close + 1)).empty()) {
+            return fail("unexpected text after the required function parameter list");
         }
         return function;
     }
