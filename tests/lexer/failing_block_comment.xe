@@ -1,2 +1,2 @@
 /* block comments are not supported */
-func main() {}
+func void :: main() {}

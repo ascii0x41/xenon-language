@@ -129,7 +129,7 @@ struct Symbol {
     // The module (file) that wrote this declaration.
     const ModuleSymbol* module() const { return module_; }
 
-    Sigil sigil() const {
+    virtual Sigil sigil() const {
         switch (kind) {
             case SymbolKind::Type: return Sigil::Type;
             case SymbolKind::Constant: return Sigil::Constant;
@@ -155,7 +155,7 @@ protected:
 struct Import {
     const ModuleSymbol* module = nullptr;
     source::Span span{};
-    bool used = false;   // set when a path through it resolves; unused imports warn
+    mutable bool used = false;   // set when a path through it resolves; unused imports warn
 };
 
 // One source file. A global-scope file has an empty `path`; its non-`pub` items
@@ -182,6 +182,12 @@ struct ModuleSymbol final : Symbol {
     }
     Import* find_import(const ModuleSymbol& target) {
         for (Import& i : imports) {
+            if (i.module == &target) return &i;
+        }
+        return nullptr;
+    }
+    const Import* find_import(const ModuleSymbol& target) const {
+        for (const Import& i : imports) {
             if (i.module == &target) return &i;
         }
         return nullptr;
@@ -249,13 +255,16 @@ enum class ConstState : uint8_t { Unevaluated, Evaluating, Evaluated, Failed };
 // constant may be used before its declaration; reaching one that is `Evaluating`
 // is a cycle.
 struct ConstantSymbol final : Symbol {
+    const bool is_compile_time;
     const Type* type = nullptr;               // declared; null until resolved
     ConstState state = ConstState::Unevaluated;
     std::optional<ConstValue> value;          // set when `state == Evaluated`
     const TypeSymbol* owner_type = nullptr;   // set for an impl constant
 
-    ConstantSymbol(Name n, bool pub, const ModuleSymbol* owner, source::Span s)
-        : Symbol(SymbolKind::Constant, n, pub, owner, s) {}
+    ConstantSymbol(Name n, bool pub, const ModuleSymbol* owner, source::Span s, bool compile_time)
+        : Symbol(SymbolKind::Constant, n, pub, owner, s), is_compile_time(compile_time) {}
+
+    Sigil sigil() const override { return is_compile_time ? Sigil::Constant : Sigil::None; }
 };
 
 // `[pub] static [mut] T :: name = expr;` inside an impl. A place with static
@@ -372,9 +381,9 @@ struct Member {
 // A user-defined type: wraps the Type and owns its member tables. Declare members
 // after the struct is complete, so a clash with a field can be seen.
 struct TypeSymbol final : Symbol {
-    const StructType* type;
+    StructType* type;
 
-    TypeSymbol(Name n, bool pub, const ModuleSymbol* owner, const StructType* t, source::Span s)
+    TypeSymbol(Name n, bool pub, const ModuleSymbol* owner, StructType* t, source::Span s)
         : Symbol(SymbolKind::Type, n, pub, owner, s), type(t) {}
 
     // Every declare_* returns Ok or the first rule broken. Rules, in order:
@@ -512,7 +521,7 @@ public:
     const std::vector<ModuleSymbol*>& modules() const { return modules_; }
 
     // A type symbol for a struct created with TypeRegistry::create_struct.
-    TypeSymbol& add_type(std::string_view simple_name, bool is_pub, const ModuleSymbol& owner, const StructType* type,
+    TypeSymbol& add_type(std::string_view simple_name, bool is_pub, const ModuleSymbol& owner, StructType* type,
                          source::Span span) {
         TypeSymbol& t = create<TypeSymbol>(intern(simple_name), is_pub, &owner, type, span);
         by_type_.emplace(type, &t);
@@ -531,8 +540,9 @@ public:
     FunctionSymbol& add_function(std::string_view n, bool is_pub, const ModuleSymbol& owner, source::Span span) {
         return create<FunctionSymbol>(intern(n), is_pub, &owner, span);
     }
-    ConstantSymbol& add_constant(std::string_view n, bool is_pub, const ModuleSymbol& owner, source::Span span) {
-        return create<ConstantSymbol>(intern(n), is_pub, &owner, span);
+    ConstantSymbol& add_constant(std::string_view n, bool is_pub, const ModuleSymbol& owner, source::Span span,
+                                 bool compile_time = true) {
+        return create<ConstantSymbol>(intern(n), is_pub, &owner, span, compile_time);
     }
     StaticSymbol& add_static(std::string_view n, bool is_pub, const ModuleSymbol& owner, source::Span span) {
         return create<StaticSymbol>(intern(n), is_pub, &owner, span);

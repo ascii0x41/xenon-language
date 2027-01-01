@@ -1,0 +1,3 @@
+func void :: invalid() {
+    let auto :: field = vec%x;
+}

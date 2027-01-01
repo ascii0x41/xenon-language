@@ -45,8 +45,6 @@ namespace {
     void check_stringifiers() {
         if (to_string(Kind::SourceFile) != "SourceFile" ||
             to_string(UnaryOp::Negate) != "-" ||
-            to_string(BinaryOp::Power) != "**" ||
-            to_string(AssignOp::Power) != "**=" ||
             to_string(StorageKind::Const) != "const" ||
             to_string(BuiltinTypeKind::Rune) != "rune" ||
             to_string(CastKind::Bitcast) != "$bitcast" ||
@@ -80,7 +78,6 @@ namespace {
         CHECK_NODE(make_SelfExpr(span), SelfExpr);
         CHECK_NODE(make_ParenExpr(span, expression(span)), ParenExpr);
         CHECK_NODE(make_UnaryExpr(span, UnaryOp::Negate, expression(span)), UnaryExpr);
-        CHECK_NODE(make_BinaryExpr(span, BinaryOp::Power, expression(span), expression(span)), BinaryExpr);
         CHECK_NODE(make_CondExpr(span, expression(span), expression(span), expression(span)), CondExpr);
         CHECK_NODE(make_CallExpr(span, expression(span)), CallExpr);
         CHECK_NODE(make_FieldExpr(span, expression(span), span), FieldExpr);
@@ -98,7 +95,6 @@ namespace {
         CHECK_NODE(make_UnsafeBlock(span, make_Block(span)), UnsafeBlock);
         CHECK_NODE(make_ExprStmt(span, expression(span)), ExprStmt);
         CHECK_NODE(make_VarDecl(span, StorageKind::Let, true, type(span), decl_name(span)), VarDecl);
-        CHECK_NODE(make_AssignStmt(span, AssignOp::Power, expression(span), expression(span)), AssignStmt);
         CHECK_NODE(make_IncDecStmt(span, IncDecKind::Increment, expression(span)), IncDecStmt);
         CHECK_NODE(make_ReturnStmt(span, expression(span)), ReturnStmt);
         CHECK_NODE(make_BreakStmt(span), BreakStmt);

@@ -1,2 +1,2 @@
-func broken() {
+func void :: broken() {
     let i32 :: x = 1;

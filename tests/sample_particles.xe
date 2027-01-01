@@ -9,8 +9,8 @@ type %Vector2 {
 }
 
 impl %Vector2 {
-    func length(&self) -> f64 {
-        return sqrt(self%x ** 2 + self%y ** 2);
+    func f64 :: length(&self){
+        return sqrt(pow(self.x, 2.0) + pow(self.y, 2.0));
     }
 }
 
@@ -21,16 +21,16 @@ type %Particle {
     f64 :: mass;
 }
 
-func coulomb_force(&%Particle :: a, &%Particle :: b) -> %Vector2 {
+func %Vector2 :: coulomb_force(&%Particle :: a, &%Particle :: b){
 
-    let f64 :: dx = b%position%x - a%position%x;
-    let f64 :: dy = b%position%y - a%position%y;
+    let f64 :: dx = b.position.x - a.position.x;
+    let f64 :: dy = b.position.y - a.position.y;
 
-    let f64 :: distance_squared = dx ** 2 + dy ** 2;
+    let f64 :: distance_squared = pow(dx, 2.0) + pow(dy, 2.0);
     let f64 :: distance = sqrt(distance_squared);
 
     let f64 :: force_magnitude =
-        $K_E * a%charge * b%charge / distance_squared;
+        $K_E * a.charge * b.charge / distance_squared;
 
     let f64 :: fx = force_magnitude * dx / distance;
     let f64 :: fy = force_magnitude * dy / distance;
@@ -38,18 +38,18 @@ func coulomb_force(&%Particle :: a, &%Particle :: b) -> %Vector2 {
     return %Vector2 { x: fx, y: fy };
 }
 
-func update_particle(&mut %Particle :: particle, &%Vector2 :: force) {
-    let f64 :: ax = force%x / particle%mass;
-    let f64 :: ay = force%y / particle%mass;
+func void :: update_particle(&mut %Particle :: particle, &%Vector2 :: force) {
+    let f64 :: ax = force.x / particle.mass;
+    let f64 :: ay = force.y / particle.mass;
 
-    particle%velocity%x += ax * $DT;
-    particle%velocity%y += ay * $DT;
+    particle.velocity.x += ax * $DT;
+    particle.velocity.y += ay * $DT;
 
-    particle%position%x += particle%velocity%x * $DT;
-    particle%position%y += particle%velocity%y * $DT;
+    particle.position.x += particle.velocity.x * $DT;
+    particle.position.y += particle.velocity.y * $DT;
 }
 
-func main() {
+func void :: main() {
     let mut %Particle :: electron = %Particle {
         position: %Vector2 { x: -1.0, y: 0.0 },
         velocity: %Vector2 { x: 0.0, y: 0.0 },
@@ -66,5 +66,5 @@ func main() {
 
     let auto :: force = coulomb_force($ref(electron), $ref(proton));
 
-    update_particle($ref(mut electron), $ref(force));
+    update_particle($ref(electron), $ref(force));
 }

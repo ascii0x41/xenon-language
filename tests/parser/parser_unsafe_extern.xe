@@ -1,9 +1,9 @@
 module main;
 
-extern func c_sqrt(f64 :: value) -> f64;
-pub extern func c_exit(i32 :: status);
+extern func f64 :: c_sqrt(f64 :: value);
+pub extern func void :: c_exit(i32 :: status);
 
-func call_external(f64 :: value) -> f64 {
+func f64 :: call_external(f64 :: value){
     unsafe {
         let f64 :: result = c_sqrt(value);
         let f64 :: remainder = mod(result, 1.0);

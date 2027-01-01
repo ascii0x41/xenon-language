@@ -48,7 +48,10 @@ private:
     /**
      * Invoke Semantic Analyser
      */
-    sema::AnalyserOutput analyse();
+    semantic::AnalyserOutput analyse(const std::vector<parser::ParserOutput>& parser_results,
+                                     diagnostics::DiagnosticCollector& diagnostics);
+
+    std::vector<std::filesystem::path> source_paths() const;
 
     /**
      * Invoke CodeGenerator

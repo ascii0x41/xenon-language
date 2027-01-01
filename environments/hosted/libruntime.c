@@ -57,6 +57,8 @@ double xenon__sqrt(double x)  { return sqrt(x); }
 float  xenon__sqrtf(float x)  { return sqrtf(x); }
 double xenon__exp(double x)   { return exp(x); }
 float  xenon__expf(float x)   { return expf(x); }
+double xenon__pow(double base, double exponent) { return pow(base, exponent); }
+float  xenon__powf(float base, float exponent)  { return powf(base, exponent); }
 
 /* ---- String support functions ---- */
 
@@ -82,11 +84,11 @@ const uint8_t *xenon__str_substr(const uint8_t *bytes, size_t length,
                                  size_t start, size_t count) {
     /* Written to avoid overflow in start + count. */
     if (start > length || count > length - start) {
-        XENON_PANIC_LITERAL("str%substr: range out of bounds");
+        XENON_PANIC_LITERAL("str.substr: range out of bounds");
     }
     if (!xenon__str_boundary(bytes, length, start) ||
         !xenon__str_boundary(bytes, length, start + count)) {
-        XENON_PANIC_LITERAL("str%substr: range splits a multi-byte character");
+        XENON_PANIC_LITERAL("str.substr: range splits a multi-byte character");
     }
     return start == 0 ? bytes : bytes + start; /* no arithmetic on NULL */
 }

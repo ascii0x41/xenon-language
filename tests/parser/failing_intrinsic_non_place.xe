@@ -1,4 +1,4 @@
-func main() {
+func void :: main() {
     $ref(1);
     $ptr("hello");
 }

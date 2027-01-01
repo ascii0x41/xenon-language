@@ -149,7 +149,7 @@ private:
     struct Key {
         Name name;
         Sigil sigil;
-        bool operator==(const Key& other) {
+        bool operator==(const Key& other) const {
             return name == other.name && sigil == other.sigil;
         }
     };

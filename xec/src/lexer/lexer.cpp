@@ -64,7 +64,7 @@ const std::unordered_map<std::string_view, TokenKind> keywords = {
 bool builtin(std::string_view s) {
     static const std::unordered_set<std::string_view> names = {
       "str","bool","rune","char","u8","u16","u32","u64","usize",
-      "i8","i16","i32","i64","isize","f32","f64"};
+      "i8","i16","i32","i64","isize","f32","f64","void"};
     return names.contains(s);
 }
 bool int_suffix(std::string_view s) {
@@ -407,7 +407,7 @@ void Lexer::scan(TokenStream& out, std::vector<diagnostics::Diagnostic>& ds) {
       case ':': if(match(':')) emit(out,TokenKind::ColonColon,start_,current_); else emit(out,TokenKind::Colon,start_,current_); break;
       case '+': if(match('+')) emit(out,TokenKind::PlusPlus,start_,current_); else if(match('=')) emit(out,TokenKind::PlusEq,start_,current_); else emit(out,TokenKind::Plus,start_,current_); break;
       case '-': if(match('>')) emit(out,TokenKind::Arrow,start_,current_); else if(match('-')) emit(out,TokenKind::MinusMinus,start_,current_); else if(match('=')) emit(out,TokenKind::MinusEq,start_,current_); else emit(out,TokenKind::Minus,start_,current_); break;
-      case '*': if(match('*')) { if(match('=')) emit(out,TokenKind::DoubleStarEq,start_,current_); else emit(out,TokenKind::DoubleStar,start_,current_); } else if(match('=')) emit(out,TokenKind::StarEq,start_,current_); else emit(out,TokenKind::Star,start_,current_); break;
+      case '*': if(match('=')) emit(out,TokenKind::StarEq,start_,current_); else emit(out,TokenKind::Star,start_,current_); break;
       // TODO(OPEN-BLOCK-COMMENTS): block comments are undecided in the EBNF; this lexer only skips // lines.
       case '/':
         if(match('*')) {

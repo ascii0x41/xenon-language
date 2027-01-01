@@ -63,6 +63,16 @@ constexpr bool is_place(Category c) { return c != Category::Value; }
 
 struct Function;
 
+// A `static` binding of an impl: one instance for the whole program. Owned by the
+// Program; `initial` is its constant initial value.
+struct Global {
+    std::string name;                 // "geometry.%Point.count"
+    const Type* type = nullptr;
+    bool is_mutable = false;
+    std::optional<ConstValue> initial;
+    source::Span span{};
+};
+
 // A parameter or `let` binding, owned by its Function.
 struct Local {
     uint32_t id = 0;   // index in Function::locals
@@ -79,7 +89,7 @@ struct Local {
 
 enum class UnaryOp : uint8_t { Neg, BitNot, Not };
 enum class BinaryOp : uint8_t {
-    Add, Sub, Mul, Div, Pow, Shl, Shr, BitAnd, BitOr, BitXor,
+    Add, Sub, Mul, Div, Shl, Shr, BitAnd, BitOr, BitXor,
     Eq, Ne, Lt, Le, Gt, Ge,
 };
 enum class LogicalOp : uint8_t { And, Or };   // short-circuit
@@ -98,7 +108,6 @@ constexpr std::string_view name_of(BinaryOp op) {
         case BinaryOp::Sub: return "sub";
         case BinaryOp::Mul: return "mul";
         case BinaryOp::Div: return "div";
-        case BinaryOp::Pow: return "pow";
         case BinaryOp::Shl: return "shl";
         case BinaryOp::Shr: return "shr";
         case BinaryOp::BitAnd: return "bitand";
@@ -119,7 +128,6 @@ constexpr std::string_view symbol_of(BinaryOp op) {
         case BinaryOp::Sub: return "-";
         case BinaryOp::Mul: return "*";
         case BinaryOp::Div: return "/";
-        case BinaryOp::Pow: return "**";
         case BinaryOp::Shl: return "<<";
         case BinaryOp::Shr: return ">>";
         case BinaryOp::BitAnd: return "&";
@@ -148,6 +156,7 @@ constexpr bool is_comparison(BinaryOp op) {
 enum class ExprKind : uint8_t {
     Const, NullPtr, LocalRef, Convert, Cast, Unary, Binary, Logical, Cond, Call,
     Field, Index, AddrOf, ReadRef, Deref, ArrayLit, StructLit, VolatileRead, VolatileWrite,
+    GlobalRef, StrLength,
 };
 
 struct Expr {
@@ -212,8 +221,8 @@ struct Unary final : Expr {
         : Expr(kKind, t, Category::Value, s), op(o), operand(std::move(e)) {}
 };
 
-// Operands are already converted: both have the common type, except for `**` and
-// the shifts (see the draft), and pointer arithmetic (`p + n`, `p - q`).
+// Operands are already converted: both have the common type, except for the
+// shifts (see the draft), and pointer arithmetic (`p + n`, `p - q`).
 // Comparisons have type bool.
 struct Binary final : Expr {
     static constexpr ExprKind kKind = ExprKind::Binary;
@@ -331,6 +340,22 @@ struct StructLit final : Expr {
     std::vector<ExprPtr> fields;
     StructLit(source::Span s, const Type* struct_type, std::vector<ExprPtr> f)
         : Expr(kKind, struct_type, Category::Value, s), fields(std::move(f)) {}
+};
+
+// A `static`: a place (mutable when declared `mut`).
+struct GlobalRef final : Expr {
+    static constexpr ExprKind kKind = ExprKind::GlobalRef;
+    const Global* global;
+    GlobalRef(source::Span s, const Global* g)
+        : Expr(kKind, g->type, g->is_mutable ? Category::MutPlace : Category::Place, s), global(g) {}
+};
+
+// `s.length()` on a `str`: its length in bytes, a `usize` value.
+struct StrLength final : Expr {
+    static constexpr ExprKind kKind = ExprKind::StrLength;
+    ExprPtr operand;   // the `str`
+    StrLength(source::Span s, const Type* usize_type, ExprPtr op)
+        : Expr(kKind, usize_type, Category::Value, s), operand(std::move(op)) {}
 };
 
 // `$volatile_read(p)` / `$volatile_write(p, v)`. Both need `unsafe`.
@@ -530,8 +555,13 @@ struct Function {
 
 struct Program {
     std::vector<std::unique_ptr<Function>> functions;
+    std::vector<std::unique_ptr<Global>> globals;
     const Function* entry = nullptr;   // the function the environment's entry calls
 
+    Global* add_global(std::unique_ptr<Global> g) {
+        globals.push_back(std::move(g));
+        return globals.back().get();
+    }
     Function* add_function(std::unique_ptr<Function> f) {
         functions.push_back(std::move(f));
         return functions.back().get();

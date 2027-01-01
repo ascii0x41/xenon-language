@@ -24,16 +24,16 @@ pub const f32 :: $NegInf32 = -1.0f32 / 0.0f32;
 
 $[noreturn]
 $[link_name("xenon__panic")]
-extern func rt_panic(str :: message);
+extern func void :: rt_panic(str :: message);
 
 $[noreturn]
-pub func panic(str :: message) {
+pub func void :: panic(str :: message) {
     unsafe {
         rt_panic(message);
     }
 }
 
-pub func assert(bool :: cond, str :: message) {
+pub func void :: assert(bool :: cond, str :: message) {
     if !cond {
         panic(message);
     }
@@ -44,59 +44,59 @@ pub func assert(bool :: cond, str :: message) {
 // Integer abs of $min(iN) overflows: panic in debug builds, wrap in release.
 // Float abs clears the sign bit (IEEE 754 `abs`): abs(-0.0) is 0.0, NaN stays NaN.
 
-pub func abs(i8 :: n) -> i8 {
+pub func i8 :: abs(i8 :: n){
     return n < 0 ? -n : n;
 }
 
-pub func abs(i16 :: n) -> i16 {
+pub func i16 :: abs(i16 :: n){
     return n < 0 ? -n : n;
 }
 
-pub func abs(i32 :: n) -> i32 {
+pub func i32 :: abs(i32 :: n){
     return n < 0 ? -n : n;
 }
 
-pub func abs(i64 :: n) -> i64 {
+pub func i64 :: abs(i64 :: n){
     return n < 0 ? -n : n;
 }
 
-pub func abs(isize :: n) -> isize {
+pub func isize :: abs(isize :: n){
     return n < 0 ? -n : n;
 }
 
-pub func abs(f32 :: n) -> f32 {
+pub func f32 :: abs(f32 :: n){
     return $bitcast(f32, $bitcast(u32, n) & 0x7FFF_FFFF);
 }
 
-pub func abs(f64 :: n) -> f64 {
+pub func f64 :: abs(f64 :: n){
     return $bitcast(f64, $bitcast(u64, n) & 0x7FFF_FFFF_FFFF_FFFF);
 }
 
 
 // ---- Mod / Modulo -----------------------------------------------------
 
-pub func mod(i8 :: a, i8 :: p) -> i8 {
+pub func i8 :: mod(i8 :: a, i8 :: p){
     return a - (a / p) * p;
 }
 
-pub func mod(i16 :: a, i16 :: p) -> i16 {
+pub func i16 :: mod(i16 :: a, i16 :: p){
     return a - (a / p) * p;
 }
 
-pub func mod(i32 :: a, i32 :: p) -> i32 {
+pub func i32 :: mod(i32 :: a, i32 :: p){
     return a - (a / p) * p;
 }
 
-pub func mod(i64 :: a, i64 :: p) -> i64 {
+pub func i64 :: mod(i64 :: a, i64 :: p){
     return a - (a / p) * p;
 }
 
-pub func mod(isize :: a, isize :: p) -> isize {
+pub func isize :: mod(isize :: a, isize :: p){
     return a - (a / p) * p;
 }
 
-pub func modulo(i8 :: a, i8 :: p) -> i8 {
-    let r :: i8 = a - (a / p) * p;
+pub func i8 :: modulo(i8 :: a, i8 :: p){
+    let i8 :: r = a - (a / p) * p;
 
     if r != 0 && ((r < 0) != (p < 0)) {
         return r + p;
@@ -105,8 +105,8 @@ pub func modulo(i8 :: a, i8 :: p) -> i8 {
     return r;
 }
 
-pub func modulo(i16 :: a, i16 :: p) -> i16 {
-    let r :: i16 = a - (a / p) * p;
+pub func i16 :: modulo(i16 :: a, i16 :: p){
+    let i16 :: r = a - (a / p) * p;
 
     if r != 0 && ((r < 0) != (p < 0)) {
         return r + p;
@@ -115,8 +115,8 @@ pub func modulo(i16 :: a, i16 :: p) -> i16 {
     return r;
 }
 
-pub func modulo(i32 :: a, i32 :: p) -> i32 {
-    let r :: i32 = a - (a / p) * p;
+pub func i32 :: modulo(i32 :: a, i32 :: p){
+    let i32 :: r = a - (a / p) * p;
 
     if r != 0 && ((r < 0) != (p < 0)) {
         return r + p;
@@ -125,8 +125,8 @@ pub func modulo(i32 :: a, i32 :: p) -> i32 {
     return r;
 }
 
-pub func modulo(i64 :: a, i64 :: p) -> i64 {
-    let r :: i64 = a - (a / p) * p;
+pub func i64 :: modulo(i64 :: a, i64 :: p){
+    let i64 :: r = a - (a / p) * p;
 
     if r != 0 && ((r < 0) != (p < 0)) {
         return r + p;
@@ -135,8 +135,8 @@ pub func modulo(i64 :: a, i64 :: p) -> i64 {
     return r;
 }
 
-pub func modulo(isize :: a, isize :: p) -> isize {
-    let r :: isize = a - (a / p) * p;
+pub func isize :: modulo(isize :: a, isize :: p){
+    let isize :: r = a - (a / p) * p;
 
     if r != 0 && ((r < 0) != (p < 0)) {
         return r + p;
@@ -145,62 +145,65 @@ pub func modulo(isize :: a, isize :: p) -> isize {
     return r;
 }
 
-pub func mod(u8 :: a, u8 :: p) -> u8 {
+pub func u8 :: mod(u8 :: a, u8 :: p){
     return a - (a / p) * p;
 }
 
-pub func mod(u16 :: a, u16 :: p) -> u16 {
+pub func u16 :: mod(u16 :: a, u16 :: p){
     return a - (a / p) * p;
 }
 
-pub func mod(u32 :: a, u32 :: p) -> u32 {
+pub func u32 :: mod(u32 :: a, u32 :: p){
     return a - (a / p) * p;
 }
 
-pub func mod(u64 :: a, u64 :: p) -> u64 {
+pub func u64 :: mod(u64 :: a, u64 :: p){
     return a - (a / p) * p;
 }
 
-pub func modulo(u8 :: a, u8 :: p) -> u8 {
+pub func u8 :: modulo(u8 :: a, u8 :: p){
     return a - (a / p) * p;
 }
 
-pub func modulo(u16 :: a, u16 :: p) -> u16 {
+pub func u16 :: modulo(u16 :: a, u16 :: p){
     return a - (a / p) * p;
 }
 
-pub func modulo(u32 :: a, u32 :: p) -> u32 {
+pub func u32 :: modulo(u32 :: a, u32 :: p){
     return a - (a / p) * p;
 }
 
-pub func modulo(u64 :: a, u64 :: p) -> u64 {
+pub func u64 :: modulo(u64 :: a, u64 :: p){
     return a - (a / p) * p;
 }
 
-pub func modulo(usize :: a, usize :: p) -> usize {
+pub func usize :: modulo(usize :: a, usize :: p){
     return a - (a / p) * p;
 }
 
 $[link_name("fmod")]
-extern func c_fmod(f64 :: a, f64 :: p) -> f64;
+extern func f64 :: c_fmod(f64 :: a, f64 :: p);
 
 $[link_name("fmodf")]
-extern func c_fmodf(f32 :: a, f32 :: p) -> f32;
+extern func f32 :: c_fmodf(f32 :: a, f32 :: p);
 
-pub func mod(f64 :: a, f64 :: p) -> f64 {
+pub func f64 :: mod(f64 :: a, f64 :: p){
     unsafe {
         return c_fmod(a, p);
     }
 }
 
-pub func mod(f32 :: a, f32:: p) f32 {
+pub func f32 :: mod(f32 :: a, f32 :: p) {
     unsafe {
         return c_fmodf(a, p);
     }
 }
 
-pub func modulo(f32 :: a, f32 :: p) -> f32 {
-    let r :: f32 = c_fmodf(a, p);
+pub func f32 :: modulo(f32 :: a, f32 :: p){
+    let mut f32 :: r;
+    unsafe {
+        r = c_fmodf(a, p);
+    }
 
     if r != 0.0 && ((r < 0.0) != (p < 0.0)) {
         return r + p;
@@ -209,8 +212,11 @@ pub func modulo(f32 :: a, f32 :: p) -> f32 {
     return r;
 }
 
-pub func modulo(f64 :: a, f64 :: p) -> f64 {
-    let r :: f64 = c_fmod(a, p);
+pub func f64 :: modulo(f64 :: a, f64 :: p){
+    let mut f64 :: r;
+    unsafe {
+        r = c_fmod(a, p);
+    }
 
     if r != 0.0 && ((r < 0.0) != (p < 0.0)) {
         return r + p;
@@ -223,18 +229,18 @@ pub func modulo(f64 :: a, f64 :: p) -> f64 {
 // ---- Square root (correctly rounded, as IEEE 754 requires) -------------
 
 $[link_name("sqrt")]
-extern func c_sqrt(f64 :: n) -> f64;
+extern func f64 :: c_sqrt(f64 :: n);
 
 $[link_name("sqrtf")]
-extern func c_sqrtf(f32 :: n) -> f32;
+extern func f32 :: c_sqrtf(f32 :: n);
 
-pub func sqrt(f64 :: n) -> f64 {
+pub func f64 :: sqrt(f64 :: n){
     unsafe {
         return c_sqrt(n);
     }
 }
 
-pub func sqrt(f32 :: n) -> f32 {
+pub func f32 :: sqrt(f32 :: n){
     unsafe {
         return c_sqrtf(n);
     }
@@ -244,24 +250,42 @@ pub func sqrt(f32 :: n) -> f32 {
 // ---- Exponential (accuracy is implementation-defined and documented) ---
 
 $[link_name("exp")]
-extern func c_exp(f64 :: n) -> f64;
+extern func f64 :: c_exp(f64 :: n);
 
 $[link_name("expf")]
-extern func c_expf(f32 :: n) -> f32;
+extern func f32 :: c_expf(f32 :: n);
 
-pub func exp(f64 :: n) -> f64 {
+pub func f64 :: exp(f64 :: n){
     unsafe {
         return c_exp(n);
     }
 }
 
-pub func exp(f32 :: n) -> f32 {
+pub func f32 :: exp(f32 :: n){
     unsafe {
         return c_expf(n);
     }
 }
 
-// No `pow`: use the `**` operator.
+// ---- Power (accuracy is implementation-defined) ------------------------
+
+$[link_name("pow")]
+extern func f64 :: c_pow(f64 :: base, f64 :: exponent);
+
+$[link_name("powf")]
+extern func f32 :: c_powf(f32 :: base, f32 :: exponent);
+
+pub func f64 :: pow(f64 :: base, f64 :: exponent){
+    unsafe {
+        return c_pow(base, exponent);
+    }
+}
+
+pub func f32 :: pow(f32 :: base, f32 :: exponent){
+    unsafe {
+        return c_powf(base, exponent);
+    }
+}
 
 
 // ---- Classification -----------------------------------------------------
@@ -269,27 +293,27 @@ pub func exp(f32 :: n) -> f32 {
 // With the sign bit cleared, infinity is all-ones exponent with a zero
 // mantissa; anything above it is NaN, anything below it is finite.
 
-pub func is_nan(f32 :: n) -> bool {
+pub func bool :: is_nan(f32 :: n){
     return ($bitcast(u32, n) & 0x7FFF_FFFF) > 0x7F80_0000;
 }
 
-pub func is_nan(f64 :: n) -> bool {
+pub func bool :: is_nan(f64 :: n){
     return ($bitcast(u64, n) & 0x7FFF_FFFF_FFFF_FFFF) > 0x7FF0_0000_0000_0000;
 }
 
-pub func is_inf(f32 :: n) -> bool {
+pub func bool :: is_inf(f32 :: n){
     return ($bitcast(u32, n) & 0x7FFF_FFFF) == 0x7F80_0000;
 }
 
-pub func is_inf(f64 :: n) -> bool {
+pub func bool :: is_inf(f64 :: n){
     return ($bitcast(u64, n) & 0x7FFF_FFFF_FFFF_FFFF) == 0x7FF0_0000_0000_0000;
 }
 
-pub func is_finite(f32 :: n) -> bool {
+pub func bool :: is_finite(f32 :: n){
     return ($bitcast(u32, n) & 0x7FFF_FFFF) < 0x7F80_0000;
 }
 
-pub func is_finite(f64 :: n) -> bool {
+pub func bool :: is_finite(f64 :: n){
     return ($bitcast(u64, n) & 0x7FFF_FFFF_FFFF_FFFF) < 0x7FF0_0000_0000_0000;
 }
 
@@ -298,10 +322,10 @@ pub func is_finite(f64 :: n) -> bool {
 
 $[noreturn]
 $[link_name("xenon__exit")]
-extern func rt_exit(i32 :: code);
+extern func void :: rt_exit(i32 :: code);
 
 $[noreturn]
-pub func exit(i32 :: code) {
+pub func void :: exit(i32 :: code) {
     unsafe {
         rt_exit(code);
     }
@@ -312,15 +336,15 @@ pub func exit(i32 :: code) {
 // Writes the bytes of `text` to standard output. No newline is added.
 
 $[link_name("xenon__print")]
-extern func rt_print(str :: text);
+extern func void :: rt_print(str :: text);
 
-pub func print(str :: text) {
+pub func void :: print(str :: text) {
     unsafe {
         rt_print(text);
     }
 }
 
-pub func println(str :: text) {
+pub func void :: println(str :: text) {
     print(text);
     print("\n");
 }

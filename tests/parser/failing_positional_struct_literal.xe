@@ -2,6 +2,6 @@ type %Point {
     i32 :: x;
 }
 
-func invalid() {
+func void :: invalid() {
     let %Point :: point = %Point { 1 };
 }

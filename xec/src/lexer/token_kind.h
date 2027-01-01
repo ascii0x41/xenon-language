@@ -9,7 +9,7 @@ enum class TokenKind {
     Unsafe, Extern,
     True, False, Nullptr, BuiltinType,
     IntLiteral, FloatLiteral, StringLiteral, RuneLiteral,
-    ColonColon, Arrow, DoubleStar, DoubleStarEq, LessLess, GreaterGreater,
+    ColonColon, Arrow, LessLess, GreaterGreater,
     LessLessEq, GreaterGreaterEq, EqEq, BangEq, LessEq, GreaterEq,
     AmpAmp, PipePipe, PlusEq, MinusEq, StarEq, SlashEq, AmpEq, PipeEq,
     CaretEq, PlusPlus, MinusMinus,

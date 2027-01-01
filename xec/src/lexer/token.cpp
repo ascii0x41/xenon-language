@@ -17,7 +17,7 @@ std::string_view to_string(TokenKind k) noexcept {
         S(True,"True"); S(False,"False"); S(Nullptr,"Nullptr"); S(BuiltinType,"BuiltinType");
         S(IntLiteral,"IntLiteral"); S(FloatLiteral,"FloatLiteral"); S(StringLiteral,"StringLiteral");
         S(RuneLiteral,"RuneLiteral");
-        S(ColonColon,"::"); S(Arrow,"->"); S(DoubleStar,"**"); S(DoubleStarEq,"**=");
+        S(ColonColon,"::"); S(Arrow,"->");
         S(LessLess,"<<"); S(GreaterGreater,">>"); S(LessLessEq,"<<="); S(GreaterGreaterEq,">>=");
         S(EqEq,"=="); S(BangEq,"!="); S(LessEq,"<="); S(GreaterEq,">=");
         S(AmpAmp,"&&"); S(PipePipe,"||"); S(PlusEq,"+="); S(MinusEq,"-=");

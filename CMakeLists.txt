@@ -162,6 +162,22 @@ if(XENON_BUILD_TOOLS)
     target_link_libraries(xenon-parse PRIVATE xenon_common)
     xenon_configure_target(xenon-parse)
 
+    add_executable(xenon-verify
+        xec/tools/xenon-verify.cpp
+        xec/src/common/diagnostics/diagnostic_formatter.cpp
+        xec/src/lexer/lexer.cpp
+        xec/src/lexer/token.cpp
+        xec/src/parser/parser.cpp
+    )
+    target_include_directories(xenon-verify PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    target_compile_definitions(xenon-verify PRIVATE
+        XENON_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    )
+    target_link_libraries(xenon-verify PRIVATE xenon_common)
+    xenon_configure_target(xenon-verify)
+
     # Lexer CLI
     add_executable(xenon-lex
         xec/tools/xenon-lex.cpp
@@ -182,7 +198,7 @@ if(XENON_BUILD_TOOLS)
 
     # AST smoke test
     add_executable(xenon-ast
-        xec/tools/xenon_ast.cpp
+        xec/tools/xenon-ast.cpp
     )
 
     target_link_libraries(xenon-ast PRIVATE
@@ -232,6 +248,59 @@ if(XENON_BUILD_TOOLS)
     )
     xenon_configure_target(xec-typed-ast-tests)
     add_test(NAME xec-typed-ast-tests COMMAND xec-typed-ast-tests)
+
+    add_executable(xec-analyser-collection-test
+        xec/tools/xec-analyser-collection-test.cpp
+    )
+    target_include_directories(xec-analyser-collection-test PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    target_link_libraries(xec-analyser-collection-test PRIVATE xenon_common)
+    xenon_configure_target(xec-analyser-collection-test)
+    add_test(NAME xec-analyser-collection-test COMMAND xec-analyser-collection-test)
+
+    add_executable(xec-body-checker-test
+        xec/tools/xec-body-checker-test.cpp
+    )
+    target_include_directories(xec-body-checker-test PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    target_link_libraries(xec-body-checker-test PRIVATE xenon_common)
+    xenon_configure_target(xec-body-checker-test)
+    add_test(NAME xec-body-checker-test COMMAND xec-body-checker-test)
+
+    add_executable(xec-const-eval-test
+        xec/tools/xec-const-eval-test.cpp
+    )
+    target_include_directories(xec-const-eval-test PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    target_link_libraries(xec-const-eval-test PRIVATE xenon_common)
+    xenon_configure_target(xec-const-eval-test)
+    add_test(NAME xec-const-eval-test COMMAND xec-const-eval-test)
+
+    add_executable(xec-const-folder-test
+        xec/tools/xec-const-folder-test.cpp
+    )
+    target_include_directories(xec-const-folder-test PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    xenon_configure_target(xec-const-folder-test)
+    add_test(NAME xec-const-folder-test COMMAND xec-const-folder-test)
+
+    add_executable(xec-intrinsics-test
+        xec/tools/xec-intrinsics-test.cpp
+    )
+    target_include_directories(xec-intrinsics-test PRIVATE
+        "${PROJECT_SOURCE_DIR}/xec/src"
+    )
+    xenon_configure_target(xec-intrinsics-test)
+    add_test(NAME xec-intrinsics-test COMMAND xec-intrinsics-test)
+
+    add_test(
+        NAME xenon-verify-sample-particles
+        COMMAND xenon-verify "${PROJECT_SOURCE_DIR}/tests/parser/sample_particles.xe"
+    )
 endif()
 
 # ==================================================

@@ -185,8 +185,10 @@ private:
                 if (!pointee || pointee != a.place->type || mut != a.is_mut) {
                     problem(e.span, "$ref/$ptr result type does not match its place");
                 }
-                if (!is_place(a.place->category)) problem(e.span, "$ref/$ptr of a non-place");
-                else if (a.is_mut && a.place->category != Category::MutPlace) problem(e.span, "mutable $ref/$ptr of an immutable place");
+                // A temporary method receiver is borrowed immutably (`make().show()` with
+                // `&self`); the code generator keeps it alive to the end of the statement.
+                if (!is_place(a.place->category) && !(a.is_ref && !a.is_mut)) problem(e.span, "$ref/$ptr of a non-place");
+                else if (is_place(a.place->category) && a.is_mut && a.place->category != Category::MutPlace) problem(e.span, "mutable $ref/$ptr of an immutable place");
                 break;
             }
             case ExprKind::ReadRef: {
@@ -194,6 +196,17 @@ private:
                 if (!child(r.operand, e.span, "operand")) break;
                 const RefType* rt = as_ref(r.operand->type);
                 if (!rt || rt->pointee() != t) problem(e.span, "ReadRef needs a reference to its own type");
+                break;
+            }
+            case ExprKind::GlobalRef: {
+                const auto& g = static_cast<const GlobalRef&>(e);
+                if (!g.global || g.global->type != t) problem(e.span, "GlobalRef type differs from its static's type");
+                break;
+            }
+            case ExprKind::StrLength: {
+                const auto& l = static_cast<const StrLength&>(e);
+                if (!child(l.operand, e.span, "operand")) break;
+                if (l.operand->type->kind != TypeKind::Str || t->kind != TypeKind::Usize) problem(e.span, "StrLength needs a `str` and gives `usize`");
                 break;
             }
             case ExprKind::Deref: {
@@ -285,10 +298,6 @@ private:
                 break;
             case BinaryOp::Mul:
             case BinaryOp::Div: valid = l == r && r == t && is_numeric(t); break;
-            case BinaryOp::Pow:
-                valid = l == t && ((is_integer(t) && is_integer(r)) ||
-                                   (is_float(t) && (is_integer(r) || r == t)));
-                break;
             case BinaryOp::Shl:
             case BinaryOp::Shr: valid = l == t && is_integer(t) && is_integer(r); break;
             case BinaryOp::BitAnd:
@@ -399,8 +408,6 @@ private:
                     valid = (*a.compound == BinaryOp::Add || *a.compound == BinaryOp::Sub) && (is_usize(v) || is_isize(v));
                 } else if (*a.compound == BinaryOp::Shl || *a.compound == BinaryOp::Shr) {
                     valid = is_integer(p) && is_integer(v);
-                } else if (*a.compound == BinaryOp::Pow) {
-                    valid = (is_integer(p) && is_integer(v)) || (is_float(p) && (is_integer(v) || v == p));
                 } else if (is_comparison(*a.compound)) {
                     valid = false;
                 } else {

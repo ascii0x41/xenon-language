@@ -1,4 +1,4 @@
-func escapes() {
+func void :: escapes() {
     let str :: all_string_escapes = "\n\r\t\0\\\'\"\x41\u{1F600}";
     let str :: unicode_string = "λ";
     let rune :: newline = '\n';

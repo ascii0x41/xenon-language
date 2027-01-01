@@ -27,18 +27,19 @@ namespace xenon::ast {
     enum class DeclNameKind { Identifier, CompileTimeName, Wildcard };
     enum class BuiltinTypeKind {
         Str, U8, U16, U32, U64, Usize, I8, I16, I32, I64, Isize,
+        Void,
         F32, F64, Bool, Rune, Char
     };
     enum class NumericBase { Decimal, Hexadecimal, Binary, Octal };
     enum class UnaryOp { Negate, LogicalNot, BitwiseNot, Dereference };
     enum class NumericLimitKind { Min, Max, Tiny, Epsilon };
     enum class BinaryOp {
-        Add, Subtract, Multiply, Divide, Power, ShiftLeft, ShiftRight,
+        Add, Subtract, Multiply, Divide, ShiftLeft, ShiftRight,
         Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual,
         BitwiseAnd, BitwiseOr, BitwiseXor, LogicalAnd, LogicalOr
     };
     enum class AssignOp {
-        Assign, Add, Subtract, Multiply, Divide, Power, BitwiseAnd,
+        Assign, Add, Subtract, Multiply, Divide, BitwiseAnd,
         BitwiseOr, BitwiseXor, ShiftLeft, ShiftRight
     };
     enum class IncDecKind { Increment, Decrement };
@@ -145,6 +146,7 @@ namespace xenon::ast {
         case BuiltinTypeKind::I32: return "i32";
         case BuiltinTypeKind::I64: return "i64";
         case BuiltinTypeKind::Isize: return "isize";
+        case BuiltinTypeKind::Void: return "void";
         case BuiltinTypeKind::F32: return "f32";
         case BuiltinTypeKind::F64: return "f64";
         case BuiltinTypeKind::Bool: return "bool";
@@ -170,7 +172,6 @@ namespace xenon::ast {
         case BinaryOp::Subtract: return "-";
         case BinaryOp::Multiply: return "*";
         case BinaryOp::Divide: return "/";
-        case BinaryOp::Power: return "**";
         case BinaryOp::ShiftLeft: return "<<";
         case BinaryOp::ShiftRight: return ">>";
         case BinaryOp::Equal: return "==";
@@ -190,7 +191,6 @@ namespace xenon::ast {
         case AssignOp::Subtract: return "-=";
         case AssignOp::Multiply: return "*=";
         case AssignOp::Divide: return "/=";
-        case AssignOp::Power: return "**=";
         case AssignOp::BitwiseAnd: return "&=";
         case AssignOp::BitwiseOr: return "|=";
         case AssignOp::BitwiseXor: return "^=";
@@ -442,6 +442,7 @@ namespace xenon::ast {
     struct VarDecl final : Node {
         StorageKind storage;
         bool is_mut;
+        bool is_public = false;
         TypePtr type;
         DeclNamePtr name;
         ExpressionPtr initializer;

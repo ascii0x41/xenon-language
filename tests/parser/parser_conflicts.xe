@@ -7,10 +7,10 @@ import math;
 import geometry;
 
 $[inline, align(8), tags(1, 2)]
-func plain_attributes(i32 :: left, f64 :: right) {}
+func void :: plain_attributes(i32 :: left, f64 :: right) {}
 
 $[deprecated("old", "use new",),]
-func trailing_attributes(i32 :: left, f64 :: right,) {}
+func void :: trailing_attributes(i32 :: left, f64 :: right,) {}
 
 type %Vector2 {
     //! field documentation
@@ -22,12 +22,12 @@ type %Vector2 {
 impl %Vector2 {
     //! method documentation
     $[inline,]
-    func zero(&self) -> f64 {
+    func f64 :: zero(&self){
         return 0.0;
     }
 }
 
-func paths_and_lists(i32 :: a, i32 :: b) {
+func void :: paths_and_lists(i32 :: a, i32 :: b) {
     let auto :: decimal_separator = 1_000;
     let auto :: hexadecimal_separator = 0xA_B;
     let auto :: binary_separator = 0b1_0;
@@ -36,8 +36,8 @@ func paths_and_lists(i32 :: a, i32 :: b) {
     let auto :: module_type = geometry.%Vector2 { x: 1.0, y: 2.0 };
     let auto :: static_call = %Vector2.zero();
     let auto :: static_constant = %Vector2.$ORIGIN;
-    let auto :: static_call_field = %Vector2.zero()%x;
-    let auto :: field_after_literal = %Vector2 { x: 1.0, y: 2.0 }%x;
+    let auto :: static_call_field = %Vector2.zero().x;
+    let auto :: field_after_literal = %Vector2 { x: 1.0, y: 2.0 }.x;
     let geometry.%Vector2 :: typed_value;
 
     let **mut i32 :: pointer_to_mutable_pointer;
@@ -48,14 +48,14 @@ func paths_and_lists(i32 :: a, i32 :: b) {
     let auto :: struct_with_trailing_comma = %Vector2 { x: 1.0, y: 2.0, };
     use(a, b);
     use(a, b,);
-    a%b%c;
-    f()%x;
+    a.b.c;
+    f().x;
 }
 
-func parameters_without_trailing_comma(i32 :: first, i32 :: second) {}
-func parameters_with_trailing_comma(i32 :: first, i32 :: second,) {}
+func void :: parameters_without_trailing_comma(i32 :: first, i32 :: second) {}
+func void :: parameters_with_trailing_comma(i32 :: first, i32 :: second,) {}
 
-func compile_time_tokens() {
+func void :: compile_time_tokens() {
     $if FEATURE {
         use();
     } $else {
@@ -64,7 +64,7 @@ func compile_time_tokens() {
 }
 
 $if FEATURE {
-    func selected_item() {}
+    func void :: selected_item() {}
 } $else {
-    func fallback_item() {}
+    func void :: fallback_item() {}
 }

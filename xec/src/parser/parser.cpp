@@ -24,7 +24,6 @@ bool is_assignment(lexer::TokenKind kind) {
         case lexer::TokenKind::MinusEq:
         case lexer::TokenKind::StarEq:
         case lexer::TokenKind::SlashEq:
-        case lexer::TokenKind::DoubleStarEq:
         case lexer::TokenKind::AmpEq:
         case lexer::TokenKind::PipeEq:
         case lexer::TokenKind::CaretEq:
@@ -42,7 +41,6 @@ ast::AssignOp assignment_op(lexer::TokenKind kind) {
         case lexer::TokenKind::MinusEq: return ast::AssignOp::Subtract;
         case lexer::TokenKind::StarEq: return ast::AssignOp::Multiply;
         case lexer::TokenKind::SlashEq: return ast::AssignOp::Divide;
-        case lexer::TokenKind::DoubleStarEq: return ast::AssignOp::Power;
         case lexer::TokenKind::AmpEq: return ast::AssignOp::BitwiseAnd;
         case lexer::TokenKind::PipeEq: return ast::AssignOp::BitwiseOr;
         case lexer::TokenKind::CaretEq: return ast::AssignOp::BitwiseXor;
@@ -271,6 +269,19 @@ result::Result<ast::PathPtr> Parser::parse_name() {
     };
 
     append_segment(peek().kind);
+    if (segments.back().kind == ast::PathSegmentKind::Identifier && check(lexer::TokenKind::Dot)) {
+        bool needs_qualified_path = false;
+        for (std::size_t offset = 0; peek(offset).kind == lexer::TokenKind::Dot; offset += 2) {
+            const lexer::TokenKind member = peek(offset + 1).kind;
+            if (member == lexer::TokenKind::PctIdent || member == lexer::TokenKind::CtIdent) {
+                needs_qualified_path = true;
+                break;
+            }
+            if (member != lexer::TokenKind::Identifier) break;
+        }
+        if (!needs_qualified_path)
+            return ast::make_Path(span_from(first, last), std::move(segments));
+    }
     while (match(lexer::TokenKind::Dot)) {
         const bool type_needs_member = segments.back().kind == ast::PathSegmentKind::TypeName;
         if (has_compile_time_segment || has_static_member ||
@@ -343,6 +354,7 @@ result::Result<ast::TypePtr> Parser::parse_type() {
         else if (name == "f64") kind = ast::BuiltinTypeKind::F64;
         else if (name == "bool") kind = ast::BuiltinTypeKind::Bool;
         else if (name == "rune") kind = ast::BuiltinTypeKind::Rune;
+        else if (name == "void") kind = ast::BuiltinTypeKind::Void;
         else kind = ast::BuiltinTypeKind::Char;
         result = ast::make_BuiltinType(token.span, kind);
     } else if (check(lexer::TokenKind::Amp)) {
@@ -365,14 +377,6 @@ result::Result<ast::TypePtr> Parser::parse_type() {
         auto inner = parse_type();
         if (!inner) { --depth_; return inner.error(); }
         result = ast::make_PtrType(span_from(start, inner.value()->span), mut, std::move(inner.value()));
-    } else if (check(lexer::TokenKind::DoubleStar)) {
-        advance();
-        const bool inner_mut = match(lexer::TokenKind::Mut);
-        auto inner = parse_type();
-        if (!inner) { --depth_; return inner.error(); }
-        ast::TypePtr inner_ptr = ast::make_PtrType(span_from(start, inner.value()->span),
-                                                   inner_mut, std::move(inner.value()));
-        result = ast::make_PtrType(span_from(start, inner_ptr->span), false, std::move(inner_ptr));
     } else if (check(lexer::TokenKind::LBracket)) {
         advance();
         auto size = parse_expression();
@@ -578,31 +582,10 @@ result::Result<ast::ExpressionPtr> Parser::parse_unary() {
             return ast::ExpressionPtr(ast::make_UnaryExpr(span_from(start, operand.value()->span),
                                         ast::UnaryOp::Dereference, std::move(operand.value())));
         }
-        if (check(lexer::TokenKind::DoubleStar)) {
-            advance();
-            auto operand = parse_unary();
-            if (!operand) return operand.error();
-            ast::ExpressionPtr inner = ast::make_UnaryExpr(span_from(start, operand.value()->span),
-                                        ast::UnaryOp::Dereference, std::move(operand.value()));
-            return ast::ExpressionPtr(ast::make_UnaryExpr(span_from(start, inner->span),
-                                        ast::UnaryOp::Dereference, std::move(inner)));
-        }
-        return parse_power();
+        return parse_postfix();
     }();
     --depth_;
     return result;
-}
-
-result::Result<ast::ExpressionPtr> Parser::parse_power() {
-    auto left = parse_postfix();
-    if (!left) return left.error();
-    if (match(lexer::TokenKind::DoubleStar)) {
-        auto right = parse_unary();
-        if (!right) return right.error();
-        return ast::ExpressionPtr(ast::make_BinaryExpr(span_from(left.value()->span, right.value()->span),
-                                    ast::BinaryOp::Power, std::move(left.value()), std::move(right.value())));
-    }
-    return left;
 }
 
 result::Result<ast::ExpressionPtr> Parser::parse_postfix() {
@@ -614,7 +597,11 @@ result::Result<ast::ExpressionPtr> Parser::parse_postfix() {
             if (!args) return args.error();
             expr = ast::ExpressionPtr(ast::make_CallExpr(span_from(expr.value()->span, previous_span()),
                                       std::move(expr.value()), std::move(args.value())));
-        } else if (check(lexer::TokenKind::PctIdent)) {
+        } else if (check(lexer::TokenKind::Dot)) {
+            advance();
+            if (!check(lexer::TokenKind::Identifier))
+                return diagnostics::Diagnostic{diagnostics::Severity::error,
+                    "expected member name after '.'", peek().span};
             const lexer::Token& field = advance();
             expr = ast::ExpressionPtr(ast::make_FieldExpr(span_from(expr.value()->span, field.span),
                                        std::move(expr.value()), field.span));
@@ -645,17 +632,6 @@ result::Result<ast::ExpressionPtr> Parser::parse_place() {
             span_from(start, operand.value()->span),
             ast::UnaryOp::Dereference, std::move(operand.value())));
     }
-    if (check(lexer::TokenKind::DoubleStar)) {
-        const source::Span start = advance().span;
-        auto operand = parse_place();
-        if (!operand) return operand.error();
-        ast::ExpressionPtr inner = ast::make_UnaryExpr(
-            span_from(start, operand.value()->span),
-            ast::UnaryOp::Dereference, std::move(operand.value()));
-        return ast::ExpressionPtr(ast::make_UnaryExpr(
-            span_from(start, inner->span),
-            ast::UnaryOp::Dereference, std::move(inner)));
-    }
     return parse_postfix();
 }
 
@@ -668,21 +644,25 @@ result::Result<ast::ExpressionPtr> Parser::parse_primary() {
     switch (token.kind) {
         case lexer::TokenKind::IntLiteral: {
             advance();
+            const source::Span digits{token.span.file, token.span.start, token.span.start + token.digit_text.size()};
+            const std::optional<source::Span> suffix = token.suffix.empty()
+                ? std::nullopt
+                : std::optional<source::Span>{source::Span{token.span.file, token.span.end - token.suffix.size(), token.span.end}};
             expr = ast::ExpressionPtr(ast::make_IntLit(token.span,
                                     token.numeric_base == lexer::NumericBase::Hex ? ast::NumericBase::Hexadecimal :
                                     token.numeric_base == lexer::NumericBase::Binary ? ast::NumericBase::Binary :
                                     token.numeric_base == lexer::NumericBase::Octal ? ast::NumericBase::Octal : ast::NumericBase::Decimal,
-                                    token.span, token.suffix.empty() ? std::nullopt :
-                                    std::optional<source::Span>{token.span},
-                                    token.flags.unsuffixed));
+                                    digits, suffix, token.flags.unsuffixed));
             break;
         }
         case lexer::TokenKind::FloatLiteral: {
             advance();
+            const source::Span digits{token.span.file, token.span.start, token.span.start + token.digit_text.size()};
+            const std::optional<source::Span> suffix = token.suffix.empty()
+                ? std::nullopt
+                : std::optional<source::Span>{source::Span{token.span.file, token.span.end - token.suffix.size(), token.span.end}};
             expr = ast::ExpressionPtr(ast::make_FloatLit(token.span, ast::NumericBase::Decimal,
-                                      token.span, token.suffix.empty() ? std::nullopt :
-                                      std::optional<source::Span>{token.span},
-                                      token.flags.unsuffixed));
+                                      digits, suffix, token.flags.unsuffixed));
             break;
         }
         case lexer::TokenKind::StringLiteral:
@@ -1279,6 +1259,11 @@ result::Result<ast::ItemPtr> Parser::parse_extern_decl() {
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected 'extern'", peek().span};
     if (!match(lexer::TokenKind::Func))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected 'func' after 'extern'", peek().span};
+    auto ret = parse_type();
+    if (!ret) return ret.error();
+    if (!match(lexer::TokenKind::ColonColon))
+        return diagnostics::Diagnostic{diagnostics::Severity::error,
+            "expected '::' after extern function return type", peek().span};
     if (!check(lexer::TokenKind::Identifier))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected extern function name", peek().span};
     source::Span name = advance().span;
@@ -1295,17 +1280,11 @@ result::Result<ast::ItemPtr> Parser::parse_extern_decl() {
     }
     if (!match(lexer::TokenKind::RParen))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "unterminated extern parameter list", peek().span};
-    ast::TypePtr ret;
-    if (match(lexer::TokenKind::Arrow)) {
-        auto parsed = parse_type();
-        if (!parsed) return parsed.error();
-        ret = std::move(parsed.value());
-    }
     if (!match(lexer::TokenKind::Semicolon))
         return diagnostics::Diagnostic{diagnostics::Severity::error,
             "expected ';' after extern function signature", peek().span};
     ast::ItemPtr result = ast::make_ExternDecl(
-        span_from(start, previous_span()), false, name, std::move(params), std::move(ret));
+        span_from(start, previous_span()), false, name, std::move(params), std::move(ret.value()));
     return result;
 }
 
@@ -1314,6 +1293,11 @@ result::Result<ast::ItemPtr> Parser::parse_func_decl() {
     bool pub = match(lexer::TokenKind::Pub);
     if (!match(lexer::TokenKind::Func))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected 'func'", peek().span};
+    auto ret = parse_type();
+    if (!ret) return ret.error();
+    if (!match(lexer::TokenKind::ColonColon))
+        return diagnostics::Diagnostic{diagnostics::Severity::error,
+            "expected '::' after function return type", peek().span};
     if (!check(lexer::TokenKind::Identifier))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "expected function name", peek().span};
     source::Span name = advance().span;
@@ -1351,12 +1335,6 @@ result::Result<ast::ItemPtr> Parser::parse_func_decl() {
     }
     if (!match(lexer::TokenKind::RParen))
         return diagnostics::Diagnostic{diagnostics::Severity::error, "unterminated parameter list", peek().span};
-    ast::TypePtr ret;
-    if (match(lexer::TokenKind::Arrow)) {
-        auto parsed = parse_type();
-        if (!parsed) return parsed.error();
-        ret = std::move(parsed.value());
-    }
     ast::BlockPtr body;
     if (check(lexer::TokenKind::LBrace)) {
         auto parsed = parse_block();
@@ -1371,11 +1349,11 @@ result::Result<ast::ItemPtr> Parser::parse_func_decl() {
     if (self_param) {
         result = ast::make_MethodDecl(span_from(start, end), pub, name,
                                       std::move(self_param), std::move(params),
-                                      std::move(ret), std::move(body));
+                                      std::move(ret.value()), std::move(body));
     } else {
         result = ast::make_FuncDecl(span_from(start, end), pub, name,
                                     std::move(self_param), std::move(params),
-                                    std::move(ret), std::move(body));
+                                    std::move(ret.value()), std::move(body));
     }
     return result;
 }
@@ -1638,6 +1616,7 @@ result::Result<ast::ItemPtr> Parser::parse_item(ast::DocComments leading_docs) {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).is_public = true;
         if (item->kind == ast::Kind::ExternDecl) static_cast<ast::ExternDecl&>(*item).is_public = true;
         if (item->kind == ast::Kind::TypeDecl) static_cast<ast::TypeDecl&>(*item).is_public = true;
+        if (item->kind == ast::Kind::VarDecl) static_cast<ast::VarDecl&>(*item).is_public = true;
     }
     if (!docs.empty()) {
         if (item->kind == ast::Kind::FuncDecl) static_cast<ast::FuncDecl&>(*item).doc_comments = std::move(docs);

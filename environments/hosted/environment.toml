@@ -12,4 +12,6 @@ required_hooks = [
     "xenon__sqrtf",
     "xenon__exp",
     "xenon__expf",
+    "xenon__pow",
+    "xenon__powf",
 ]

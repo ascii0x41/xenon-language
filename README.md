@@ -87,8 +87,10 @@ For every command and flag, see [CLI usage](docs/compiler/cli.md).
 
 ## Tests and development tools
 
-Configure with `-DXENON_BUILD_TOOLS=ON` to build the parser, lexer, and test
-utilities. Run the C++ test suites with:
+Configure with `-DXENON_BUILD_TOOLS=ON` to build the parser, lexer, verifier,
+and test utilities. Use `xenon-verify file.xe` to run parsing and semantic
+analysis on one source file with the hosted runtime. Run the C++ test suites
+with:
 
 ```bash
 ctest --test-dir build --output-on-failure

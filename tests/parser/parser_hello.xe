@@ -2,7 +2,7 @@
 module main;
 
 //! Main function
-func main(usize :: argc, *str :: argv) -> i32 {
+func i32 :: main(usize :: argc, *str :: argv){
     if argc != 2 {
         $println("Usage: program <name>");
         return 2;

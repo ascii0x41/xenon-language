@@ -168,9 +168,14 @@ type, parameter names and `mut` flags, attributes, `pub`, `extern`, declaration 
 ### 5.1 Symbols
 
 Kinds: Module, Function (grouped into an `OverloadSet` per name per scope), Type
-(wraps a `Type*` and owns the member tables), Constant (`$NAME`), Static, Local
-(let, parameter, loop variable). A symbol records: interned name, kind,
-visibility (`pub`), owning module or file, declaration span.
+(wraps a `Type*` and owns the member tables), Constant (ordinary `NAME` or
+compile-time `$NAME`), Static, Local (let, parameter, loop variable). A symbol
+records: interned name, kind, visibility (`pub`), owning module or file,
+declaration span.
+
+[PROPOSED] An ordinary constant is an immutable value available in runtime
+expressions; a `$NAME` constant is additionally available to compile-time
+contexts. Both require explicit declared types and constant-expression initializers.
 
 [PROPOSED] Symbols do not point at AST nodes. The analyser keeps its own side table
 `Symbol* -> ast declaration` for the passes that need to revisit a declaration, so
@@ -204,15 +209,18 @@ global scope is an error.
 
 ### 5.3 Paths (resolved by the analyser, using scopes)
 
-Segments are separated by `.`. Each segment is an identifier, a `%Type`, or a
-`$name`; a `%Type` may be followed by `.` and one member; `$name` only last. Module
-segments resolve against the imports of the current file. [OPEN-6] Because nesting is
-only naming (`a` and `a.b` can both exist), `a.b.f` is ambiguous when module `a` also
-has an item `b`. Recommendation: longest matching imported module path wins; a clash
-with an item of the shorter module is an error at the import.
+Explicit qualified paths use `.` between module/type/member segments. A path may
+contain a `%Type` or end in a `$name`; a `$name` is only last. Plain dotted chains
+such as `a.b.f` are also member expressions, so the analyser resolves their first
+segment as either a local/value or an imported module before handling later segments.
+Module paths resolve against the imports of the current file. [OPEN-6] Because
+nested module paths are naming only (`a` and `a.b` can both exist), `a.b.f` is
+ambiguous when module `a` also has an item `b`. Recommendation: longest matching
+imported module path wins; a clash with an item of the shorter module is an error at
+the import.
 
-Member access with `%` (fields and method calls) and `.` after a type (associated
-members) are resolved after the base type is known. Extension impls: a member of
+Value field and method access with `.` and associated members through a type are
+resolved after the base type is known. Extension impls: a member of
 type `T` is visible from file `F` if it comes from `T`'s own module (subject to
 `pub`) or from a module that `F`'s module imports, or from `F`'s own module. Overload
 sets never span modules [SPEC], so a name in two different modules' impls of `T` is
@@ -233,8 +241,8 @@ the draft requires exact IEEE results without hardware floats.
 
 The evaluator (in `analyser/`, since it walks typed expressions) implements [SPEC]:
 
-- Allowed: literals, constants, unary/binary/ternary operators (except
-  `float ** float`), `$cast`, `$saturate`, `$truncate`, `$bitcast`, `$sizeof`,
+- Allowed: literals, constants, unary/binary/ternary operators, `$cast`,
+  `$saturate`, `$truncate`, `$bitcast`, `$sizeof`,
   `$alignof` (plus `$min`, `$max`, `$tiny`, `$epsilon`), and struct and array literals
   of constants.
 - Not allowed: calls, variables, statics, `$ref`, `$ptr`, dereference, volatile access.
@@ -304,7 +312,7 @@ if one exists, else an unknown-name error. `sqrt`, `mod`, `modulo`, `println`, t
 `runtime.xe`; codegen may map some to LLVM intrinsics, but the analyser sees plain
 functions and constants.
 
-[OPEN-11] Members the language defines on built-in types (for example `s%length()` on
+[OPEN-11] Members the language defines on built-in types (for example `s.length()` on
 `str`) need their own small table. The draft mentions it but I have not seen the list.
 
 ## 9. Typed AST (`typed_ast/`)
@@ -346,8 +354,7 @@ functions and constants.
 `Literal`, `LocalRef`, `StaticRef`, `ConstRef`, `FieldAccess(base, field index)`,
 `Index(base, index, kind = array | str | raw pointer)` (the kind decides the bounds
 check), `Deref` (a place), `AddrOf`, `PtrOf`, `Unary`, `Binary` (operands already
-converted to the common type; the operator enum separates `PowIntInt`, `PowFloatInt`,
-`PowFloatFloat` and distinguishes shifts), `PtrArith` (pointer plus or minus integer),
+converted to the common type; distinguishes shifts), `PtrArith` (pointer plus or minus integer),
 `LogicalAnd`, `LogicalOr` (short-circuit), `Ternary`, `Call`, `MethodCall`,
 `Convert`, `ReadRef`, `Cast` family, `StructInit`, `ArrayInit`.
 

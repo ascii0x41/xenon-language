@@ -21,7 +21,7 @@
 //             building anything).
 //
 // Pending covers the scalar cases: literals, `nullptr`, unary and binary
-// operators over them, shifts, `**`, and `?:` with literal branches. Array
+// operators over them, shifts, and `?:` with literal branches. Array
 // literals without an expected type are finalised by the checker from their
 // elements (unify, then default); an array *argument* cannot yet be left pending
 // across overload candidates. [Limitation]
@@ -265,7 +265,7 @@ inline std::optional<Pending> bit_not(const Pending& a, source::Span span) {
 // nullptr, or an int/rune mix).
 inline std::optional<Pending> arith(const LiteralEnv& env, tast::BinaryOp op, const Pending& a, const Pending& b,
                                     source::Span span) {
-    if (op == tast::BinaryOp::Pow || op == tast::BinaryOp::Shl || op == tast::BinaryOp::Shr || tast::is_comparison(op)) {
+    if (op == tast::BinaryOp::Shl || op == tast::BinaryOp::Shr || tast::is_comparison(op)) {
         return std::nullopt;
     }
     const Type* unified = unify_literal_types(*env.registry, a.provisional, b.provisional);
@@ -309,31 +309,30 @@ inline std::optional<Pending> shift(const LiteralEnv& env, tast::BinaryOp op, co
     return p;
 }
 
-// `**`: operands are not converted to a common type. An integer exponent that is
-// still a literal is an i32; a float exponent shares the base's float type.
-inline std::optional<Pending> power(const LiteralEnv& env, const Pending& base, const Pending& exponent,
-                                    source::Span span) {
-    if (base.provisional->kind == TypeKind::RuneLiteral || is_nulltype(base.provisional)) return std::nullopt;
-    if (exponent.provisional->kind != TypeKind::IntLiteral && exponent.provisional->kind != TypeKind::FloatLiteral) {
-        return std::nullopt;
-    }
-    const bool float_exponent = exponent.provisional->kind == TypeKind::FloatLiteral;
+// `a << n` and `a >> n` with a pending left operand and an already-built
+// right operand (`1 << $N`). The result takes the left operand's type, so
+// it stays pending. Like conditional(), it owns the built operand and may be built
+// for real only once.
+inline std::optional<Pending> with_concrete_rhs(const LiteralEnv& env, tast::BinaryOp op, const Pending& a,
+                                                tast::ExprPtr rhs, source::Span span) {
+    if (op != tast::BinaryOp::Shl && op != tast::BinaryOp::Shr) return std::nullopt;
+    if (!rhs || !rhs->type) return std::nullopt;
+    if (a.provisional->kind == TypeKind::RuneLiteral || is_nulltype(a.provisional)) return std::nullopt;
+    if (a.provisional->kind != TypeKind::IntLiteral) return std::nullopt;
+    if (!is_integer(rhs->type)) return std::nullopt;
+    (void)env;
+    auto slot = std::make_shared<tast::ExprPtr>(std::move(rhs));
     Pending p;
-    p.provisional = float_exponent ? env.registry->float_literal() : base.provisional;
+    p.provisional = a.provisional;
     p.span = span;
-    const Type* i32 = env.registry->primitive(TypeKind::I32);
-    p.build_fn = [base, exponent, float_exponent, span, i32](const Type* t, bool construct) -> BuildResult {
+    p.build_fn = [slot, a, op, span](const Type* t, bool construct) -> BuildResult {
         if (detail::absorbed(t)) return {};
-        if (!(is_integer(t) || is_float(t)) || (float_exponent && !is_float(t))) {
-            return detail::build_error(BuildErrorKind::InvalidOperation, span);
-        }
-        BuildResult l = base.build_fn(t, construct);
+        if (!is_integer(t)) return detail::build_error(BuildErrorKind::InvalidOperation, span);
+        BuildResult l = a.build_fn(t, construct);
         if (!l.error.ok()) return l;
-        BuildResult r = exponent.build_fn(float_exponent ? t : i32, construct);
-        if (!r.error.ok()) return r;
-        if (construct && (!l.node || !r.node)) return {};
-        return detail::build_node(construct, tast::make<tast::Binary>(span, t, tast::BinaryOp::Pow, std::move(l.node),
-                                                                      std::move(r.node)));
+        if (!construct) return {};
+        if (!l.node || !*slot) return {};
+        return detail::build_node(true, tast::make<tast::Binary>(span, t, op, std::move(l.node), std::move(*slot)));
     };
     return p;
 }
@@ -386,6 +385,7 @@ public:
 
     const Pending& pending_value() const { return *pending_; }
     tast::ExprPtr take_node() { return std::move(node_); }
+    const tast::Expr* node() const { return node_.get(); }
 
 private:
     tast::ExprPtr node_;

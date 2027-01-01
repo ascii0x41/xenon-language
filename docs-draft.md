@@ -68,10 +68,10 @@
   - Never null. The empty string has a non-null pointer.
   - Conceptually two words (a byte pointer and a `usize` length). The layout is not observable by programs.
   - In v0.1 the only source is a string literal (read-only static data), so a `str` never dangles. Literals are checked for valid UTF-8 at compile time.
-  - `s%length()` returns the length in bytes as `usize`.
+  - `s.length()` returns the length in bytes as `usize`.
   - `==` / `!=` compare bytes (no Unicode normalisation). No ordering.
   - `s[i]` returns the `i`-th byte as `u8`. Out-of-bounds indexing panics in every build mode.
-  - `s%substr(start, length)` takes byte offsets and returns `str`. It panics if the range is out of bounds or if either end falls inside a multi-byte character.
+  - `s.substr(start, length)` takes byte offsets and returns `str`. It panics if the range is out of bounds or if either end falls inside a multi-byte character.
   - No concatenation, no allocation. `String` is planned as a stdlib type.
 
 - [ ] `char`
@@ -96,7 +96,7 @@
   - Cannot be dereferenced.
 
 - [ ] `void`
-  - The return type of a function that returns without a value. Omitting `-> T` means `-> void`.
+  - The explicit return type of a procedure that returns without a value, written before its name (for example `func void :: run()`). Return types are required; there is no return-type inference.
   - Not allowed as the type of a variable, field, array element or parameter, nor in value position.
   - May be the pointee of a raw pointer (`*void`, `*mut void`); see Memory › Opaque pointers. `&void` is not a valid type.
   - A function that never returns is marked `$[noreturn]`. A call to it counts as terminating in return-path analysis (see Statements).
@@ -176,11 +176,11 @@
 
 - [ ] A **place** is an expression that denotes a memory location:
   - a variable or parameter
-  - a field of a place (`a%b`)
+  - a field of a place (`a.b`)
   - an element of an array place (`a[i]`)
   - a dereferenced raw pointer (`*p`) or an indexed raw pointer (`p[i]`)
   - a reference, which as a place denotes its referent
-- [ ] Variables and parameters are immutable by default. A parameter is declared `[ "mut" ] type "::" (name | wildcard)`, e.g. `func scale(mut f64 :: x, f64 :: k)`. A `mut` parameter is the callee's own copy: changing it does not affect the caller. A parameter of reference type cannot be `mut`.
+- [ ] Variables and parameters are immutable by default. A parameter is declared `[ "mut" ] type "::" (name | wildcard)`, e.g. `func void :: scale(mut f64 :: x, f64 :: k)`. A `mut` parameter is the callee's own copy: changing it does not affect the caller. A parameter of reference type cannot be `mut`.
 - [ ] A place is **mutable** if:
   - it is a variable or parameter declared `mut`
   - it is a field or element of a mutable place, or is reached through a `&mut T`
@@ -210,7 +210,7 @@
 - [ ] Raw pointers
   - May be null, dangling or misaligned only if built that way (see Pointer conversions). No automatic dereference: write `*p`.
   - `*p` is a place, mutable only when `p` has type `*mut T`. Every `*p` requires `unsafe`.
-  - Postfix operators bind tighter than `*`: write `(*p)%x` for a field of the pointee.
+  - Postfix operators bind tighter than `*`: write `(*p).x` for a field of the pointee.
   - Dereferencing a null pointer panics in every build mode, including inside `unsafe`. Dereferencing a dangling or out-of-bounds pointer is undefined behaviour.
   - `**T` is valid. Each layer needs its own `*`.
   - `$ref(*p)` is the explicit way to obtain a reference from a pointer.
@@ -251,7 +251,7 @@
   - A plain `*p = v` is also valid, but the compiler may remove, merge or reorder ordinary accesses. Use volatile access for memory-mapped hardware.
 
   ```
-  func send(u8 :: byte) {
+  func void :: send(u8 :: byte) {
       unsafe {
           $volatile_write($UART_DATA, byte);
       }
@@ -282,7 +282,7 @@
 
 ### Aliasing
 
-- [ ] Within a call, the location a `&mut T` parameter refers to is not accessed through any other reference parameter of that call. Two locations overlap if they are the same, or one contains the other (`a` and `a%x`).
+- [ ] Within a call, the location a `&mut T` parameter refers to is not accessed through any other reference parameter of that call. Two locations overlap if they are the same, or one contains the other (`a` and `a.x`).
   - The compiler relies on this for optimisation in every build mode.
   - Passing overlapping places in one call where at least one is `$ref(mut ...)` is a compile error when the compiler can see it, and undefined behaviour otherwise.
   - Raw pointers are exempt: a `*mut T` may alias anything.
@@ -472,12 +472,7 @@
   - Integer overflow, division and division by zero: see Primitives › Integer arithmetic.
   - Arithmetic on pointers: see Memory › Pointer arithmetic.
 
-- [ ] Exponentiation `**`
-  - Right-associative and binds tighter than a unary operator on its left: `-x ** 2` is `-(x ** 2)`, and `2 ** 3 ** 2` is `2 ** 9`. The right operand may itself be unary: `x ** -1`.
-  - The operands are not converted to a common type. An unconstrained literal exponent takes its default type, so in `x ** 2` the exponent is `i32`.
-  - Float base, integer exponent (any integer type): the result has the base's type. It is computed by repeated multiplication (exponentiation by squaring, in an order the spec fixes), so results are identical on every target. `x ** 2` is exactly `x * x`. `x ** 0` is `1.0`, even for NaN. A negative exponent gives `1.0 / (x ** -n)`.
-  - Float base, float exponent (common float type): the power function. There is no universal correct-rounding guarantee: each implementation must document its accuracy (for example, the maximum error in ULPs per target), and results may differ between targets. Use an integer exponent where exact, portable results matter. Not allowed in constant expressions.
-  - Integer base, integer exponent: the result has the base's type. Overflow follows the integer overflow rules. A negative exponent panics.
+- [ ] Exponentiation is provided by the runtime function `pow(base, exponent)`, not an operator. The hosted runtime overloads it for `f32` and `f64`, with both arguments and the result having the same type. Its accuracy is implementation-defined and must be documented; results may differ between targets. Function calls are not constant expressions.
 
 - [ ] Bitwise `& | ^`: integers only, common type. Not defined on `bool`.
 
@@ -511,8 +506,8 @@
     - `str`: returns a `u8` (see `str`)
     - raw pointers: inside `unsafe` only, `i` is `usize` or `isize`, not bounds-checked
   - Call `f(x)`: arguments evaluated left to right.
-  - `%` for field access and method calls on a value: `p%x`, `s%length()`.
-  - `.` for functions associated with a type, called without a receiver: `%Age.init(42)`.
+  - `.` for field access and method calls on a value: `p.x`, `s.length()`.
+  - `.` also reaches functions associated with a type, called without a receiver: `%Age.init(42)`.
 
 - [ ] Ternary `c ? a : b`
   - `c` is `bool`. `a` and `b` have a common type, and neither is `void`.
@@ -536,12 +531,11 @@
   | 11 | `+ -` | left |
   | 12 | `* /` | left |
   | 13 | unary `+ - ~ ! *` | prefix |
-  | 14 | `**` | right |
-  | 15 | postfix `[]`, `()`, `%` (member), `.` (associated function) | left |
+  | 14 | postfix `[]`, `()`, `.` (member) | left |
 
   - Equality and ordering are non-associative: `a < b < c` and `a == b == c` are parse errors.
   - Bitwise operators bind tighter than equality, unlike C: `f & M == E` means `(f & M) == E`.
-  - Lexer note: `**` in prefix position is two dereferences (`**p`), and in a type it is a pointer to a pointer (`**T`).
+  - Consecutive prefix `*` operators are nested dereferences (`**p`), and consecutive `*` tokens in a type form nested pointers (`**T`).
 
 ---
 
@@ -618,21 +612,23 @@
   - Static declarations inside `impl` blocks are not settled in the 0.1.3 grammar and are not implemented here. Do not add syntax until a separate language-design decision defines it.
 
 - [ ] `const`
-  - `[pub] const T :: $NAME = expr;`. The name is `$` followed by an upper-case letter.
+  - `[pub] const T :: NAME = expr;` declares an ordinary immutable constant value.
+  - `[pub] const T :: $NAME = expr;` declares a compile-time constant, available in constant-expression contexts.
   - Allowed wherever a declaration is allowed:
-    - at module level (and in global-scope files): named `$NAME` inside the module, `path.$NAME` from another module
+    - at module level (and in global-scope files): ordinary names inside the module, `path.NAME` from another module; `$NAME` is available as a compile-time constant
     - `const` semantics inside an `impl` block are unresolved and are not established by 0.1.3; do not assume `%Type.$NAME` syntax.
     - inside a function body: visible from the declaration to the end of the block, like `let`
   - The type must be written explicitly; `auto` is not allowed. A reference type is not allowed.
   - There are no untyped constants: a constant always has its declared type, and follows the normal conversion rules wherever it is used. `let f32 :: x = $NaN;` is an error because `$NaN` is `f64`; use `$NaN32`.
+  - An ordinary named constant is usable as a value but not in a compile-time-only context; a `$` constant is usable in both.
   - The initializer must be a constant expression (below). A constant is a value, not a place. `const mut` is an error.
-  - Constants may be used before their declaration in the same scope (except inside function bodies). A cycle between constants is an error.
+  - Compile-time constants may be used before their declaration in the same scope (except inside function bodies). A cycle between compile-time constants is an error.
 
 - [ ] Constant expressions
   - Used for `const` and `static` initializers and array lengths. Evaluated at compile time.
   - A constant expression is one of:
     - a literal, or a constant
-    - a unary, binary or ternary operator applied to constant expressions, except `float ** float`
+    - a unary, binary or ternary operator applied to constant expressions
     - `$cast`, `$saturate`, `$truncate`, `$bitcast`, `$sizeof` or `$alignof` with constant operands
     - an array or struct literal whose elements are constant expressions
   - Not constant expressions: function and method calls, variables, statics (even immutable ones), `$ref`, `$ptr`, pointer dereference, and volatile access.
@@ -674,7 +670,7 @@
 
 - [ ] `impl %Type { ... }`
   - Inherent only; no traits.
-  - Only for user-defined (`%`) types. There is no `impl` on primitive types, and there will not be: built-in types have only the members the language defines (such as `s%length()`), so no library can add to them or collide over their names. Free functions with overloads (as in `runtime.xe`) and intrinsics (such as `$max(T)`) cover the need.
+  - Only for user-defined (`%`) types. There is no `impl` on primitive types, and there will not be: built-in types have only the members the language defines (such as `s.length()`), so no library can add to them or collide over their names. Free functions with overloads (as in `runtime.xe`) and intrinsics (such as `$max(T)`) cover the need.
   - Contains methods, static functions, static bindings and constants. Each member declares its own visibility.
   - A type may have several `impl` blocks.
   - An `impl` in the type's own module has full access to the type.
@@ -687,7 +683,7 @@
 
 - [ ] Methods
   - Receiver forms: `self`, `mut self`, `&self`, `&mut self`. `*self` is not supported.
-  - Called as `v%name(args)`. A `&self` or `&mut self` receiver is borrowed automatically. This is the only place a reference is created without `$ref`.
+  - Called as `v.name(args)`. A `&self` or `&mut self` receiver is borrowed automatically. This is the only place a reference is created without `$ref`.
   - Overloading by receiver:
     - `&self` and `&mut self` are distinct signatures and may be overloaded.
     - Mixing by-value (`self`, `mut self`) and reference (`&self`, `&mut self`) receivers under one method name on a type is an error, whatever the other parameters are. Several by-value overloads may coexist if their other parameters differ.
@@ -696,22 +692,22 @@
     - A mutable place tries the `&mut self` candidates first. If none is viable for the arguments, it falls back to `&self`.
     - An immutable place can only use `&self` among the reference receivers.
     - The first tier with a viable candidate wins. Within it, the overloading rules (see Functions) apply to the remaining arguments. Receiver form is never traded off against argument conversions.
-    - A receiver that is already a reference passes through unchanged, so `$ref(v)%get()` forces `&self` on a mutable `v`.
+    - A receiver that is already a reference passes through unchanged, so `$ref(v).get()` forces `&self` on a mutable `v`.
     - "Mutable place" has the meaning given in Memory › Places. Adding or removing `mut` on a binding can change which overload runs.
     - By-value overload sets need no tier: they copy the receiver.
   - A temporary receiver is an immutable place and lives until the end of the enclosing statement.
 
 - [ ] Static functions
-  - `[pub] static func name(...)` inside an `impl`. Called as `%Type.name(...)`. Calling one through a value (`p%origin()`) is an error.
+  - `[pub] static func T :: name(...)` inside an `impl`. Called as `%Type.name(...)`. Calling one through a value (`p.origin()`) is an error.
   - A function in an `impl` with neither a receiver nor `static` is an error, and so is `static` combined with a receiver.
 
 ---
 
 ## Functions
 
-- [ ] `[pub] func name(params) [-> T] { body }`, at module level. Members of `impl` blocks: see Types. There are no nested functions.
+- [ ] `[pub] func T :: name(params) { body }`, at module level. Members of `impl` blocks use the same return-type-first form. There are no nested functions.
   - Parameters: `[mut] T :: (name | wildcard)`. Immutable by default. A `mut` parameter is a local copy and never affects the caller.
-  - No return type means `void`. `-> void` is equivalent.
+  - Every function has an explicit return type. Procedures use `void`; `auto` return types are not supported.
   - `pub` makes the function visible to other modules.
 
 - [ ] Parameter passing
@@ -816,7 +812,7 @@
 - [ ] Example. `libs/utils.xe` has no `module` line:
 
   ```
-  pub func say(str :: s) {
+  pub func void :: say(str :: s) {
       println(s);
   }
   ```
@@ -826,7 +822,7 @@
   ```
   module main;
 
-  func main() -> i32 {
+  func i32 :: main() {
       say("Ping");     // ordinary lookup reaches the global scope
       return 0;
   }
@@ -837,7 +833,7 @@
 - [ ] Everything is private to its module by default. `pub` applies to functions, types, fields, `impl` members, statics and constants.
 - [ ] Modules have no visibility of their own.
 - [ ] An item of another module is accessible if it is `pub` and its module is imported. Members of a type's own `impl` are the exception: they are reachable through a value of the type (see Types › `impl`).
-- [ ] A `pub` declaration may not expose a private type: `pub func f() -> %Secret`, a `pub` field of type `%Secret`, and `pub const %Secret :: $X` are errors when `%Secret` is not `pub`.
+- [ ] A `pub` declaration may not expose a private type: `pub func %Secret :: f()`, a `pub` field of type `%Secret`, and `pub const %Secret :: $X` are errors when `%Secret` is not `pub`.
 
 ### Constructors that protect invariants
 
@@ -874,7 +870,7 @@
 
 - [ ] Applies to `extern` functions only.
 - [ ] Sets the linker symbol the declaration binds to. Without it, the symbol is the declared name.
-- [ ] Lets a Xenon name differ from the C name: `$[link_name("sqrt")] extern func c_sqrt(f64 :: n) -> f64;`.
+- [ ] Lets a Xenon name differ from the C name: `$[link_name("sqrt")] extern func f64 :: c_sqrt(f64 :: n);`.
 - [ ] The argument must be a non-empty string. Two `extern` declarations with the same symbol are an error.
 
 ### `$[layout("C")]`
@@ -912,12 +908,12 @@
 - [ ] Extern declarations are established at the grammar level with this syntax:
 
   ```xenon
-  extern func c_malloc(usize :: size) -> *mut void;
-  pub extern func c_free(*mut void :: ptr);
+  extern func *mut void :: c_malloc(usize :: size);
+  pub extern func void :: c_free(*mut void :: ptr);
   ```
 
   An extern declaration has a signature and no Xenon body. This repository stage implements only its lexer/parser representation; ABI validation, C linking, and FFI semantics are not implemented.
-- [ ] `extern func name(params) [-> T];` declares a function implemented outside Xenon. It has no body and uses the target's C calling convention.
+- [ ] `extern func T :: name(params);` declares a function implemented outside Xenon. It has no body and uses the target's C calling convention.
   - `$[link_name("symbol")]` sets the linker symbol. Without it, the symbol is the declared name.
   - Calling an `extern` function requires `unsafe`: the compiler cannot check what it does.
   - `extern` functions may be `pub`. They cannot be overloaded (each is one symbol) and cannot be members of an `impl`.
@@ -928,10 +924,10 @@
 
   ```
   $[link_name("malloc")]
-  extern func c_malloc(usize :: size) -> *mut void;
+  extern func *mut void :: c_malloc(usize :: size);
 
   $[link_name("free")]
-  extern func c_free(*mut void :: p);
+  extern func void :: c_free(*mut void :: p);
   ```
 
 - [ ] Types allowed in an `extern` signature, with their C equivalents:
@@ -972,7 +968,7 @@
   }
 
   $[link_name("vec3_cross")]
-  extern func c_cross(%Vec3 :: a, %Vec3 :: b) -> %Vec3;
+  extern func %Vec3 :: c_cross(%Vec3 :: a, %Vec3 :: b);
   ```
 
   ```c
@@ -988,10 +984,10 @@
     type %CFile {}
 
     $[link_name("fopen")]
-    extern func c_fopen(*u8 :: path, *u8 :: mode) -> *mut %CFile;
+    extern func *mut %CFile :: c_fopen(*u8 :: path, *u8 :: mode);
 
     $[link_name("fclose")]
-    extern func c_fclose(*mut %CFile :: file) -> i32;
+    extern func i32 :: c_fclose(*mut %CFile :: file);
     ```
 
 - [ ] **Privacy.** Field privacy is a Xenon rule. C sees and may change every field of a `$[layout("C")]` type, `pub` or not.
@@ -1006,7 +1002,7 @@
   ```
   // Xenon
   $[link_name("xenon__panic")]
-  extern func rt_panic(str :: message);
+  extern func void :: rt_panic(str :: message);
   ```
 
   ```c
@@ -1026,12 +1022,12 @@
   - **`assert(bool, str)`:** panics with the message when the condition is `false`, in every build mode.
   - **`abs`:** overloads for `i8`, `i16`, `i32`, `i64`, `isize`, `f32` and `f64`. Integer `abs` of `$min(iN)` overflows (see Primitives › Integer arithmetic). Float `abs` clears the sign bit, as IEEE 754 specifies, so `abs(-0.0)` is `0.0` and NaN stays NaN.
   - **`sqrt`:** `f32` and `f64` overloads, correctly rounded, as IEEE 754 requires.
-  - **`exp`:** `f32` and `f64` overloads. Accuracy is implementation-defined and must be documented, as for `float ** float`.
+  - **`exp`:** `f32` and `f64` overloads. Accuracy is implementation-defined and must be documented.
+  - **`pow`:** overloads `pow(f32, f32) -> f32` and `pow(f64, f64) -> f64`. Calls the corresponding C math `powf`/`pow` function; accuracy is implementation-defined and must be documented.
   - **`is_nan`, `is_inf`, `is_finite`:** `f32` and `f64` overloads. Classify by bit pattern, so they are exact and never raise a floating-point exception. `is_inf` is true for both infinities. `is_finite` is false for NaN and both infinities.
   - **`exit(i32)`:** `$[noreturn]`. Terminates the program with the given exit status.
   - **`print(str)`:** writes the string's bytes to standard output, unchanged. No newline is added.
   - **`println(str)`:** `print`, followed by `"\n"`. The newline is always `\n`, on every target.
-- [ ] The runtime has no `pow`: use `**`.
 
 ### Exit status
 
@@ -1137,6 +1133,8 @@
     "xenon__sqrtf",
     "xenon__exp",
     "xenon__expf",
+    "xenon__pow",
+    "xenon__powf",
   ]
   ```
 
@@ -1174,7 +1172,7 @@
   | `xenon__panic` | `_Noreturn void xenon__panic(const uint8_t *bytes, size_t length)` |
   | `xenon__exit` | `_Noreturn void xenon__exit(int32_t code)` |
   | `xenon__print` | `void xenon__print(const uint8_t *bytes, size_t length)` |
-  | `sqrt`, `sqrtf`, `exp`, `expf` | the C math library signatures |
+  | `sqrt`, `sqrtf`, `exp`, `expf`, `pow`, `powf` | the C math library signatures |
 
 - [ ] Strings reach hooks as a pointer and a length, the lowering described in Foreign functions. The bytes are valid UTF-8 and not NUL-terminated.
 - [ ] A hook is required only if a runtime function that calls it is part of the program. Unused runtime functions are removed. `xenon__panic` is always required, because the language itself panics.

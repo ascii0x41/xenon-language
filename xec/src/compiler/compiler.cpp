@@ -3,7 +3,9 @@
 #include "compiler/compilation_result.h"
 #include "lexer/lexer.h"
 #include "parser/parser.h"
+#include "semantic/analyser/analyser.h"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -23,20 +25,49 @@ namespace xenon::compiler {
 
     std::vector<parser::ParserOutput> Compiler::parse_sources() {
         std::vector<parser::ParserOutput> results;
-        results.reserve(config_.project.source_files.size());
+        const std::vector<std::filesystem::path> paths = source_paths();
+        results.reserve(paths.size());
 
-        for (const std::filesystem::path& source_path : config_.project.source_files) {
+        for (const std::filesystem::path& source_path : paths) {
             results.push_back(parse_source(source_path));
         }
 
         return results;
     }
 
+    std::vector<std::filesystem::path> Compiler::source_paths() const {
+        std::vector<std::filesystem::path> paths = config_.project.source_files;
+        if (config_.project.target.loaded_environment) {
+            const std::filesystem::path& runtime = config_.project.target.loaded_environment->runtime_file;
+            if (std::find(paths.begin(), paths.end(), runtime) == paths.end()) paths.push_back(runtime);
+        }
+        return paths;
+    }
+
     void Compiler::pre_analyse() {}
 
-    sema::AnalyserOutput Compiler::analyse() {
-        sema::Output output;
-        return output;
+    semantic::AnalyserOutput Compiler::analyse(const std::vector<parser::ParserOutput>& parser_results,
+                                               diagnostics::DiagnosticCollector& diagnostics) {
+        semantic::AnalyserInput input;
+        input.target = {
+            config_.project.target.pointer_width,
+            8,
+            config_.project.target.null_address
+        };
+        const std::vector<std::filesystem::path> paths = source_paths();
+        input.units.reserve(parser_results.size());
+        for (std::size_t i = 0; i < parser_results.size(); ++i) {
+            const source::FileID id = source::g_source_file_manager.load(paths[i]);
+            const source::SourceFile& source_file = source::g_source_file_manager.get(id);
+            input.units.push_back({
+                &source_file,
+                parser_results[i].value().ast.get()
+            });
+        }
+
+        semantic::AnalyserResult result = semantic::Analyser::run(input, diagnostics);
+        const bool success = result.ok;
+        return {std::move(result), diagnostics::DiagnosticCollector{}, success};
     }
 
     codegen::CodegenOutput Compiler::generate_code() {
@@ -63,11 +94,9 @@ namespace xenon::compiler {
 
         pre_analyse();
 
-        auto analyse_result = analyse();
+        auto analyse_result = analyse(parser_results, diagnostics);
 
         if (!analyse_result.success()) {
-            diagnostics.merge(analyse_result.diagnostics());
-
             return {std::move(diagnostics), false};
         }
 

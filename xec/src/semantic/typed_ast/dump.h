@@ -169,6 +169,8 @@ public:
                 if (a.is_mut) name += "-mut";
                 return head(name) + " " + expr(*a.place) + ")";
             }
+            case ExprKind::GlobalRef: return head("global") + " " + static_cast<const GlobalRef&>(e).global->name + ")";
+            case ExprKind::StrLength: return head("str-length") + " " + expr(*static_cast<const StrLength&>(e).operand) + ")";
             case ExprKind::ReadRef: return head("read") + " " + expr(*static_cast<const ReadRef&>(e).operand) + ")";
             case ExprKind::Deref: return head("deref") + " " + expr(*static_cast<const Deref&>(e).operand) + ")";
             case ExprKind::ArrayLit: {

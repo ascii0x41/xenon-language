@@ -1,0 +1,28 @@
+const i32 :: MAX = 100;
+const i32 :: $MAX_CT = 100;
+
+type %Vec2 {
+    f64 :: x;
+    f64 :: y;
+}
+
+impl %Vec2 {
+    func f64 :: magnitude(&self) {
+        return sqrt(self.x * self.x + self.y * self.y);
+    }
+}
+
+func i32 :: add(i32 :: a, i32 :: b) {
+    return a + b;
+}
+
+extern func void :: log_message(str :: message);
+
+func void :: exercise() {
+    let %Vec2 :: vec = %Vec2 { x: 3.0, y: 4.0 };
+    let f64 :: magnitude = vec.magnitude();
+    let f64 :: x = vec.x;
+    let i32 :: ordinary = MAX;
+    let i32 :: compile_time = $MAX_CT;
+    log_message("parsed");
+}

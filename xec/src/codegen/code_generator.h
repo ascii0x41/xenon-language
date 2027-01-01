@@ -2,7 +2,7 @@
 
 #include "codegen/codegen_result.h"
 #include "common/config/resolved_configs.h"
-#include "semantic/analyser_result.h"
+#include "semantic/analyser/analyser_result.h"
 
 #include <filesystem>
 
@@ -13,7 +13,7 @@ public:
     explicit CodeGenerator(const config::ResolvedConfig& config)
         : config_(config) {}
 
-    CodegenOutput generate(const sema::AnalyserOutput& analysed);
+    CodegenOutput generate(const semantic::AnalyserResult& analysed);
 
 private:
     const config::ResolvedConfig& config_;

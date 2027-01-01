@@ -5,9 +5,8 @@ $[used_by_tests]
 const i64 :: $LIMIT = $max(i64) / 2;
 
 $[inline]
-func features() {
-    let i32 :: x = -x ** 2;
-    let i32 :: y = 2 ** -1;
+func void :: features() {
+    let i32 :: x = -pow(x, 2);
     let i32 :: z = -5;
     let i32 :: a = -(5);
     let i32 :: c = a ? b : c ? d : e;

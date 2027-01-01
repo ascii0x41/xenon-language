@@ -1,4 +1,4 @@
-func broken() {
+func void :: broken() {
     let auto :: a = 5
     x = y = z;
 }

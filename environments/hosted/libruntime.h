@@ -45,13 +45,15 @@ _Noreturn void xenon__exit(int32_t code);
 void           xenon__print(const uint8_t *bytes, size_t length);
 
 /*
- * Math hooks: the C library's sqrt, sqrtf, exp and expf, under hook names.
- * xenon__sqrt and xenon__sqrtf must be correctly rounded (IEEE 754).
+ * Math hooks: the C library's sqrt, sqrtf, exp, expf, pow and powf, under
+ * hook names. xenon__sqrt and xenon__sqrtf must be correctly rounded (IEEE 754).
  */
 double xenon__sqrt(double x);
 float  xenon__sqrtf(float x);
 double xenon__exp(double x);
 float  xenon__expf(float x);
+double xenon__pow(double base, double exponent);
+float  xenon__powf(float base, float exponent);
 
 /*
  * String support functions, implemented by libruntime.c and called by
@@ -72,7 +74,7 @@ static inline _Bool xenon__str_neq(const uint8_t *a, size_t a_length,
 }
 
 /*
- * `s%substr(start, count)`: validates the byte range [start, start + count)
+ * `s.substr(start, count)`: validates the byte range [start, start + count)
  * and returns a pointer to its first byte. The result's length is `count`,
  * which the caller already has. Panics if the range is out of bounds, or if
  * either end falls inside a multi-byte UTF-8 character.

@@ -65,7 +65,6 @@ private:
     result::Result<ast::ExpressionPtr> parse_add();
     result::Result<ast::ExpressionPtr> parse_mul();
     result::Result<ast::ExpressionPtr> parse_unary();
-    result::Result<ast::ExpressionPtr> parse_power();
     result::Result<ast::ExpressionPtr> parse_postfix();
     result::Result<ast::ExpressionPtr> parse_place();
     result::Result<ast::ExpressionPtr> parse_primary();
